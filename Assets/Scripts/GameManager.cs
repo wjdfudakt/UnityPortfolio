@@ -16,6 +16,19 @@ public class GameManager : MonoBehaviour
     [Header("Armory UI")]
     [SerializeField] private GameObject armoryPanel;
 
+    [Header("Defense Mode")]
+    [SerializeField] private DefenseModeController defenseController;
+
+    public DefenseModeController ActiveDefense =>
+    hasSession && IsDefense
+        ? defenseController
+        : null;
+
+    public bool IsDefensePlanting =>
+        IsDefense &&
+        defenseController != null &&
+        defenseController.IsPlanting;
+
     public bool IsArmoryOpen =>
         armoryPanel != null &&
         armoryPanel.activeSelf;
@@ -240,9 +253,17 @@ public class GameManager : MonoBehaviour
         (!hasSession || !hasEnded) &&
         Cursor.lockState == CursorLockMode.Locked;
 
-    public bool CanMove => CanLook && !hasSession;
+    // 허브에서 조작 가능한 상태.
+    public bool IsHub => CanLook && !hasSession;
 
-    public bool CanEnterZone => CanMove;
+    // 기존 사격 모드에서는 이동 불가.
+    // 방어 모드에서는 플레이 중 이동 가능.
+    public bool CanMove =>
+        CanLook &&
+        (!hasSession || (IsDefense && IsPlaying));
+
+    // 다른 모드로 입장하는 기능은 허브에서만 허용.
+    public bool CanEnterZone => IsHub;
 
     public bool CanChangeWeapon =>
         InputReady &&
@@ -265,6 +286,9 @@ public class GameManager : MonoBehaviour
     public bool IsMemory =>
         GameSettings.SelectedMode == GameMode.Memory;
 
+    public bool IsDefense =>
+        GameSettings.SelectedMode == GameMode.Defense;
+
     public int CurrentRound => roundIndex + 1;
 
     private int TargetScore =>
@@ -286,6 +310,7 @@ public class GameManager : MonoBehaviour
                     IsReactionTime ||
                     IsTracking ||
                     IsMemory ||
+                    IsDefense ||
                     Time.time < endTime
                 );
         }
@@ -475,7 +500,7 @@ public class GameManager : MonoBehaviour
         // 허브에서 자유롭게 이동 가능한 상태일 때만 연다.
         if (keyboard != null &&
             keyboard.jKey.wasPressedThisFrame &&
-            CanMove)
+            IsHub)
         {
             OpenAchievements();
             return;
@@ -485,7 +510,7 @@ public class GameManager : MonoBehaviour
         // 보관소를 만든 뒤에는 이 블록을 제거한다.
         if (keyboard != null &&
             keyboard.bKey.wasPressedThisFrame &&
-            CanMove)
+            IsHub)
         {
             OpenArmory();
             return;
@@ -493,6 +518,25 @@ public class GameManager : MonoBehaviour
 
         if (!hasSession || hasEnded || isPaused)
             return;
+
+        // 방어 모드의 설치와 작동 시간은 별도로 처리한다.
+        if (IsDefense)
+        {
+            if (defenseController != null)
+            {
+                bool wasPlanting = defenseController.IsPlanting;
+
+                defenseController.Tick();
+
+                // 설치를 시작하면 진행 중인 재장전을 취소한다.
+                if (!wasPlanting && defenseController.IsPlanting)
+                {
+                    playerShooting.CancelReload();
+                }
+            }
+
+            return;
+        }
 
         // 라운드 클리어 후 자동 진행
         if (autoNextRoundPending)
@@ -1155,6 +1199,9 @@ public class GameManager : MonoBehaviour
         if (!IsPlaying)
             return false;
 
+        if (IsDefensePlanting)
+            return false;
+
         if (IsTracking)
             return false;
 
@@ -1245,6 +1292,9 @@ public class GameManager : MonoBehaviour
 
     private void UpdateTimeText()
     {
+        if (IsDefense)
+            return;
+
         if (IsMemory)
         {
             if (memoryState == MemoryState.Answering)
@@ -1581,6 +1631,11 @@ public class GameManager : MonoBehaviour
 
         isPaused = true;
 
+        if (IsDefense && defenseController != null)
+        {
+            defenseController.CancelPlanting();
+        }
+
         Time.timeScale = 0f;
         AudioListener.pause = true;
 
@@ -1638,6 +1693,11 @@ public class GameManager : MonoBehaviour
 
     public void ReturnToMainMenu()
     {
+        if (defenseController != null)
+        {
+            defenseController.EndRun();
+        }
+
         if (AchievementManager.Instance != null)
         {
             AchievementManager.Instance.EndSession();
@@ -1708,28 +1768,46 @@ public class GameManager : MonoBehaviour
         if (!CanEnterZone || entrance == null)
             return false;
 
-        if (entrance.Spawner == null ||
-            entrance.PlayPoint == null ||
+        if (entrance.PlayPoint == null ||
             entrance.ExitPoint == null)
         {
             Debug.LogError(
-                "입장 구역의 Spawner / Play Point / Exit Point를 연결해 주세요.",
+                "입장 구역의 Play Point / Exit Point를 연결해 주세요.",
                 entrance
             );
 
             return false;
         }
 
-        if (!entrance.Spawner.ValidateMode(
-            entrance.Mode,
-            out string error))
+        bool enteringDefense = entrance.Mode == GameMode.Defense;
+
+        // 기존 사격 모드만 TargetSpawner를 사용한다.
+        if (!enteringDefense)
         {
-            Debug.LogError(error, entrance.Spawner);
-            return false;
+            if (entrance.Spawner == null)
+            {
+                Debug.LogError(
+                    "입장 구역의 Spawner를 연결해 주세요.",
+                    entrance
+                );
+
+                return false;
+            }
+
+            if (!entrance.Spawner.ValidateMode(
+                entrance.Mode,
+                out string error))
+            {
+                Debug.LogError(error, entrance.Spawner);
+                return false;
+            }
         }
 
         activeEntrance = entrance;
-        targetSpawner = entrance.Spawner;
+
+        targetSpawner = enteringDefense
+            ? null
+            : entrance.Spawner;
 
         GameSettings.SelectedMode = entrance.Mode;
 
@@ -1738,12 +1816,19 @@ public class GameManager : MonoBehaviour
 
         ClearEntryPrompt(null);
 
-        // 새로 입장했을 때만 입장 단위 기록을 초기화한다.
         if (AchievementManager.Instance != null)
         {
-            AchievementManager.Instance.BeginSession(
-                GameSettings.SelectedMode
-            );
+            if (enteringDefense)
+            {
+                // 방어 모드 도전과제는 추후 별도로 연결한다.
+                AchievementManager.Instance.EndSession();
+            }
+            else
+            {
+                AchievementManager.Instance.BeginSession(
+                    GameSettings.SelectedMode
+                );
+            }
         }
 
         BeginAttempt();
@@ -1756,16 +1841,35 @@ public class GameManager : MonoBehaviour
         autoNextRoundPending = false;
         autoNextRoundTime = 0f;
 
-        if (activeEntrance == null || targetSpawner == null)
-            return;
-
-        if (!targetSpawner.ValidateMode(
-            GameSettings.SelectedMode,
-            out string error))
+        if (activeEntrance == null ||
+            activeEntrance.PlayPoint == null)
         {
-            Debug.LogError(error, targetSpawner);
             CancelMode();
             return;
+        }
+
+        // 방어 모드는 TargetSpawner 없이 시작한다.
+        if (!IsDefense)
+        {
+            if (targetSpawner == null)
+            {
+                Debug.LogError(
+                    "현재 모드의 TargetSpawner가 없습니다.",
+                    this
+                );
+
+                CancelMode();
+                return;
+            }
+
+            if (!targetSpawner.ValidateMode(
+                GameSettings.SelectedMode,
+                out string error))
+            {
+                Debug.LogError(error, targetSpawner);
+                CancelMode();
+                return;
+            }
         }
 
         Time.timeScale = 1f;
@@ -1775,6 +1879,7 @@ public class GameManager : MonoBehaviour
         hasEnded = false;
         roundCleared = false;
         lastRunCompleted = false;
+        endTime = 0f;
 
         reactionState = ReactionState.None;
         completedAttempts = 0;
@@ -1798,7 +1903,7 @@ public class GameManager : MonoBehaviour
 
         player.Teleport(activeEntrance.PlayPoint);
 
-        // 새 시도마다 재장전과 발사 대기 시간을 초기화하고 탄창을 채운다.
+        // 재장전과 발사 대기 시간을 초기화하고 탄창을 채운다.
         playerShooting.ResetForAttempt();
 
         if (crosshairUI != null)
@@ -1813,20 +1918,37 @@ public class GameManager : MonoBehaviour
 
         resumeFrame = Time.frameCount;
 
+        ApplyCursor();
+
+        if (IsDefense)
+        {
+            roundText.text = "거점 방어";
+
+            if (defenseController == null ||
+                !defenseController.BeginRun(this))
+            {
+                Debug.LogError(
+                    "방어 모드를 시작하지 못했습니다. Defense Controller 연결을 확인하세요.",
+                    this
+                );
+
+                CancelMode();
+                return;
+            }
+
+            return;
+        }
+
         targetSpawner.BeginSession(
             this,
             scoreManager,
             CurrentRound
         );
 
-        // 현재 라운드 또는 측정 1회의 기록을 시작한다.
-        // 입장 이후 누적된 금지 타겟 명중·순서 오류는 유지한다.
         if (AchievementManager.Instance != null)
         {
             AchievementManager.Instance.BeginAttempt(CurrentRound);
         }
-
-        ApplyCursor();
 
         if (IsMemory)
         {
@@ -1855,6 +1977,65 @@ public class GameManager : MonoBehaviour
         }
     }
 
+    public void SetDefenseStatus(string message)
+    {
+        if (!hasSession || !IsDefense || hasEnded)
+            return;
+
+        timeText.text = message;
+    }
+
+    public void FinishDefense(bool cleared, string reason)
+    {
+        if (!hasSession || !IsDefense || hasEnded)
+            return;
+
+        hasEnded = true;
+        lastRunCompleted = cleared;
+        roundCleared = false;
+
+        autoNextRoundPending = false;
+        autoNextRoundTime = 0f;
+
+        if (defenseController != null)
+        {
+            defenseController.StopRun();
+        }
+
+        playerShooting.ResetFeedback();
+
+        if (crosshairUI != null)
+        {
+            crosshairUI.ResetFeedback();
+        }
+
+        resultTitle.text = cleared
+            ? "거점 방어 성공"
+            : "거점 방어 실패";
+
+        finalScoreText.text = reason;
+
+        resultStatsText.text =
+            "발사 횟수: " + shootingStats.TotalShots;
+
+        bestScoreText.gameObject.SetActive(false);
+
+        if (nextRoundButton != null)
+        {
+            nextRoundButton.SetActive(false);
+        }
+
+        restartButton.SetActive(true);
+        restartButtonText.text = "다시 도전";
+
+        roundText.text = "거점 방어";
+        timeText.text = cleared ? "성공!" : "실패";
+
+        resultPanel.SetActive(true);
+
+        ApplyCursor();
+    }
+
     public void ContinueMode()
     {
         if (!initialized || !hasSession || !hasEnded)
@@ -1873,6 +2054,11 @@ public class GameManager : MonoBehaviour
     {
         if (!initialized || !hasSession)
             return;
+
+        if (defenseController != null)
+        {
+            defenseController.EndRun();
+        }
 
         if (AchievementManager.Instance != null)
         {
@@ -1954,7 +2140,10 @@ public class GameManager : MonoBehaviour
         );
 
         scoreManager.SetVisible(
-            visible && !IsReactionTime && !IsMemory
+            visible &&
+            !IsReactionTime &&
+            !IsMemory &&
+            !IsDefense
         );
     }
 
@@ -2028,7 +2217,7 @@ public class GameManager : MonoBehaviour
     public void OpenArmory()
     {
         // 자유롭게 이동 가능한 허브 상태에서만 열 수 있다.
-        if (!CanMove || IsArmoryOpen)
+        if (!IsHub || IsArmoryOpen)
             return;
 
         if (armoryPanel == null)

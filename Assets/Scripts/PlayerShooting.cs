@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -240,15 +241,16 @@ public class PlayerShooting : MonoBehaviour
     private void Shoot(WeaponData weapon)
     {
         bool isMemory = gameManager.IsMemory;
+        bool isDefense = gameManager.IsDefense;
 
-        // 기존 게임 결과에 사용하는 통계
+        // 방어 모드도 방아쇠를 당긴 횟수는 한 번씩 기록한다.
         if (!isMemory)
         {
             shootingStats.RegisterShot();
         }
 
-        // 실제로 허용된 발사만 기록한다.
-        if (AchievementManager.Instance != null)
+        // 기존 사격장 도전과제에는 방어 모드 사격을 포함하지 않는다.
+        if (!isDefense && AchievementManager.Instance != null)
         {
             AchievementManager.Instance.RecordShot();
         }
@@ -260,6 +262,14 @@ public class PlayerShooting : MonoBehaviour
 
         Physics.SyncTransforms();
 
+        // 방어 모드는 적 체력과 산탄 판정을 별도로 처리한다.
+        if (isDefense)
+        {
+            ShootDefense(weapon);
+            return;
+        }
+
+        // 기존 사격장 모드의 명중 처리는 유지한다.
         Ray ray = shootingCamera.ViewportPointToRay(
             new Vector3(0.5f, 0.5f, 0f)
         );
@@ -282,7 +292,6 @@ public class PlayerShooting : MonoBehaviour
             return;
         }
 
-        // 현재 구역에서 생성한 타겟만 명중으로 처리한다.
         if (target == null ||
             gameManager.ActiveSpawner == null ||
             !gameManager.ActiveSpawner.OwnsTarget(target))
@@ -292,7 +301,6 @@ public class PlayerShooting : MonoBehaviour
 
         shootingStats.RegisterHit(target.Type);
 
-        // Hit()에서 라운드가 끝날 수 있으므로 먼저 기록한다.
         if (AchievementManager.Instance != null)
         {
             AchievementManager.Instance.RecordHit(target.Type);
@@ -308,6 +316,110 @@ public class PlayerShooting : MonoBehaviour
         }
 
         target.Hit();
+    }
+
+    private void ShootDefense(WeaponData weapon)
+    {
+        DefenseModeController defense = gameManager.ActiveDefense;
+
+        if (defense == null)
+            return;
+
+        Ray centerRay = shootingCamera.ViewportPointToRay(
+            new Vector3(0.5f, 0.5f, 0f)
+        );
+
+        int pelletCount = Mathf.Max(1, weapon.PelletsPerShot);
+
+        float spread = Mathf.Tan(
+            Mathf.Clamp(weapon.SpreadAngle, 0f, 30f)
+            * Mathf.Deg2Rad
+        );
+
+        Vector3 cameraRight = shootingCamera.transform.right;
+        Vector3 cameraUp = shootingCamera.transform.up;
+
+        Dictionary<DefenseEnemy, float> damageByEnemy =
+            new Dictionary<DefenseEnemy, float>();
+
+        // 모든 산탄의 충돌 대상을 먼저 조사한다.
+        // 조사 중 적을 제거하면 뒤에 있는 적까지 맞을 수 있으므로,
+        // 피해 적용은 이 반복문이 끝난 뒤에 한다.
+        for (int i = 0; i < pelletCount; i++)
+        {
+            Vector2 offset = spread > 0f
+                ? Random.insideUnitCircle * spread
+                : Vector2.zero;
+
+            Vector3 direction = (
+                centerRay.direction
+                + cameraRight * offset.x
+                + cameraUp * offset.y
+            ).normalized;
+
+            Ray pelletRay = new Ray(
+                centerRay.origin,
+                direction
+            );
+
+            if (!Physics.Raycast(
+                pelletRay,
+                out RaycastHit hit,
+                weapon.ShootingDistance,
+                Physics.DefaultRaycastLayers,
+                QueryTriggerInteraction.Ignore))
+            {
+                continue;
+            }
+
+            DefenseEnemy enemy =
+                hit.collider.GetComponentInParent<DefenseEnemy>();
+
+            if (enemy == null ||
+                !enemy.isActiveAndEnabled ||
+                !enemy.IsAlive)
+            {
+                continue;
+            }
+
+            if (damageByEnemy.TryGetValue(
+                enemy,
+                out float accumulatedDamage))
+            {
+                damageByEnemy[enemy] =
+                    accumulatedDamage + weapon.Damage;
+            }
+            else
+            {
+                damageByEnemy.Add(enemy, weapon.Damage);
+            }
+        }
+
+        bool hitAnyEnemy = false;
+
+        // 같은 적에게 맞은 산탄 피해를 합산해서 적용한다.
+        foreach (KeyValuePair<DefenseEnemy, float> entry
+                 in damageByEnemy)
+        {
+            if (defense.ApplyDamage(entry.Key, entry.Value))
+            {
+                hitAnyEnemy = true;
+            }
+        }
+
+        // 산탄 여러 개가 맞아도 명중 효과는 사격 한 번당 한 번만 표시한다.
+        if (hitAnyEnemy)
+        {
+            PlaySound(hitClip);
+
+            if (crosshairUI != null)
+            {
+                crosshairUI.ShowHit(false);
+            }
+        }
+
+        // 해당 사격의 피해를 모두 처리한 뒤 전멸 승리를 확인한다.
+        defense.CheckEliminationVictory();
     }
 
     private void HandleMemoryShot(ShootingTarget target)

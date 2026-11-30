@@ -23,6 +23,7 @@ MonoBehaviour:
   modelLocalScale: {x: 1, y: 1, z: 1}
   fireInterval: 0.1
   shootingDistance: 100
+  damage: 20
   magazineSize: 30
   reloadDuration: 2
   pelletsPerShot: 1
@@ -36,5 +37,9 @@ MonoBehaviour:
   cameraRecoilReturnSpeed: 8
   cameraRecoilReturnDelay: 0.12
   cameraRecoilMaxAngle: 10
+  canUseScope: 0
+  scopeFieldOfView: 20
+  scopeTransitionSpeed: 12
+  scopeSensitivityMultiplier: 0.35
   shotClip: {fileID: 0}
   reloadClip: {fileID: 0}

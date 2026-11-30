@@ -44,6 +44,11 @@ public class WeaponData : ScriptableObject
     [SerializeField, Min(1f)]
     private float shootingDistance = 100f;
 
+    [Header("적에게 주는 피해")]
+    [Tooltip("일반 총기는 한 발의 피해량, 산탄총은 산탄 한 개의 피해량")]
+    [SerializeField, Min(0.1f)]
+    private float damage = 25f;
+
     [Header("탄창 및 재장전")]
     [SerializeField, Min(1)]
     private int magazineSize = 12;
@@ -129,6 +134,7 @@ public class WeaponData : ScriptableObject
 
     public float FireInterval => fireInterval;
     public float ShootingDistance => shootingDistance;
+    public float Damage => Mathf.Max(0.1f, damage);
 
     public int MagazineSize => magazineSize;
     public float ReloadDuration => reloadDuration;

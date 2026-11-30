@@ -4,7 +4,8 @@ public enum GameMode
     TimeAttack,
     ReactionTime,
     Tracking,
-    Memory
+    Memory,
+    Defense
 }
 
 public static class GameSettings

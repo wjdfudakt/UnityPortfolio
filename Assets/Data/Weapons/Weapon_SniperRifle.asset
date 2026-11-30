@@ -23,6 +23,7 @@ MonoBehaviour:
   modelLocalScale: {x: 1, y: 1, z: 1}
   fireInterval: 1
   shootingDistance: 100
+  damage: 100
   magazineSize: 5
   reloadDuration: 2.5
   pelletsPerShot: 1
