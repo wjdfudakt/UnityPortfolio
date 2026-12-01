@@ -68,6 +68,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b6213a9a6cb503c40ad24c6e8a49a45a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DefenseEnemy
+  maxHealth: 100
+  currentHealth: 0
+  detectionRange: 18
+  detectionAngle: 120
+  eyeHeight: 1.6
+  attackDamage: 10
+  attackInterval: 1.2
+  aimDuration: 0.8
+  attackTurnSpeed: 360
 --- !u!1 &7519001949130565600
 GameObject:
   m_ObjectHideFlags: 0

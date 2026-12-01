@@ -1,11 +1,9 @@
-using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 public class ArmoryUI : MonoBehaviour
 {
     [SerializeField] private GameManager gameManager;
-    [SerializeField] private TMP_Text equippedText;
 
     [Header("같은 번호에 같은 총기의 데이터와 버튼을 연결")]
     [SerializeField] private WeaponData[] weapons;
@@ -67,13 +65,6 @@ public class ArmoryUI : MonoBehaviour
         WeaponData equippedWeapon = playerWeapon != null
             ? playerWeapon.EquippedWeapon
             : null;
-
-        if (equippedText != null)
-        {
-            equippedText.text = equippedWeapon != null
-                ? "현재 장착: " + equippedWeapon.DisplayName
-                : "장착된 총기 없음";
-        }
 
         if (weaponButtons == null)
             return;

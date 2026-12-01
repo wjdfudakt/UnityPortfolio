@@ -98,9 +98,7 @@ public class PlayerScope : MonoBehaviour
 
         player.SetLookSensitivityMultiplier(sensitivityMultiplier);
 
-        // 확대를 해제하는 중에도 원래 시야로 돌아올 때까지
-        // 조준경 화면을 유지한다.
-        SetScopeVisuals(IsAiming || scopeBlend > 0f);
+        SetScopeVisuals(IsAiming);
     }
 
     private void LateUpdate()
@@ -115,7 +113,7 @@ public class PlayerScope : MonoBehaviour
             return;
         }
 
-        SetScopeVisuals(IsAiming || scopeBlend > 0f);
+        SetScopeVisuals(IsAiming);
     }
 
     private bool CanUseScope(WeaponData weapon)

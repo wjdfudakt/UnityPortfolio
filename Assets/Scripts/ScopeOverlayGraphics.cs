@@ -14,6 +14,11 @@ public class ScopeOverlayGraphic : MaskableGraphic
     [SerializeField, Min(0.5f)]
     private float reticleThickness = 2f;
 
+    [Header("바깥 영역")]
+    [Tooltip("0이면 완전히 투명, 1이면 완전히 검게 표시한다.")]
+    [SerializeField, Range(0f, 1f)]
+    private float outsideOpacity = 0.5f;
+
     protected override void Awake()
     {
         base.Awake();
@@ -85,8 +90,15 @@ public class ScopeOverlayGraphic : MaskableGraphic
                 directionB, halfWidth, halfHeight
             );
 
-            // 원 안쪽은 그리지 않고 바깥 영역만 검게 채운다.
-            AddQuad(vh, innerA, outerA, outerB, innerB);
+            // 원 바깥에만 반투명 검은색을 덧씌운다.
+            AddQuad(
+                vh,
+                innerA,
+                outerA,
+                outerB,
+                innerB,
+                outsideOpacity
+            );
         }
 
         float halfLine = Mathf.Min(
@@ -134,15 +146,22 @@ public class ScopeOverlayGraphic : MaskableGraphic
         Vector2 a,
         Vector2 b,
         Vector2 c,
-        Vector2 d)
+        Vector2 d,
+        float opacity = 1f)
     {
         int start = vh.currentVertCount;
-        Color32 black = new Color32(0, 0, 0, 255);
 
-        vh.AddVert(new Vector3(a.x, a.y, 0f), black, Vector2.zero);
-        vh.AddVert(new Vector3(b.x, b.y, 0f), black, Vector2.zero);
-        vh.AddVert(new Vector3(c.x, c.y, 0f), black, Vector2.zero);
-        vh.AddVert(new Vector3(d.x, d.y, 0f), black, Vector2.zero);
+        Color32 tint = new Color(
+            0f,
+            0f,
+            0f,
+            Mathf.Clamp01(opacity)
+        );
+
+        vh.AddVert(new Vector3(a.x, a.y, 0f), tint, Vector2.zero);
+        vh.AddVert(new Vector3(b.x, b.y, 0f), tint, Vector2.zero);
+        vh.AddVert(new Vector3(c.x, c.y, 0f), tint, Vector2.zero);
+        vh.AddVert(new Vector3(d.x, d.y, 0f), tint, Vector2.zero);
 
         vh.AddTriangle(start, start + 1, start + 2);
         vh.AddTriangle(start, start + 2, start + 3);

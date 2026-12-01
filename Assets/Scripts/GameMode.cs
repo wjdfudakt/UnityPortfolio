@@ -1,14 +1,14 @@
 public enum GameMode
 {
-    Round,
-    TimeAttack,
-    ReactionTime,
-    Tracking,
-    Memory,
-    Defense
+    Score = 0,
+    TimeAttack = 1,
+    ReactionTime = 2,
+    Tracking = 3,
+    Memory = 4,
+    Defense = 5
 }
 
 public static class GameSettings
 {
-    public static GameMode SelectedMode = GameMode.Round;
+    public static GameMode SelectedMode = GameMode.Score;
 }

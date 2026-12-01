@@ -53,14 +53,14 @@ public class TargetSpawner : MonoBehaviour
     {
         get
         {
-            return isActiveAndEnabled
-                && OwnsSession
-                && gameManager != null
-                && reactionSpawnPoint != null
-                && targetPrefabs != null
-                && targetPrefabs.Length > 0
-                && targetPrefabs[0] != null
-                && targetPrefabs[0].Type == TargetType.Static;
+            return isActiveAndEnabled &&
+                   OwnsSession &&
+                   gameManager != null &&
+                   reactionSpawnPoint != null &&
+                   targetPrefabs != null &&
+                   targetPrefabs.Length > 0 &&
+                   targetPrefabs[0] != null &&
+                   targetPrefabs[0].Type == TargetType.Static;
         }
     }
 
@@ -78,7 +78,7 @@ public class TargetSpawner : MonoBehaviour
     public void BeginSession(
         GameManager manager,
         ScoreManager scores,
-        int round)
+        int stage)
     {
         StopSpawning();
 
@@ -94,10 +94,11 @@ public class TargetSpawner : MonoBehaviour
         spawnTimer = 0f;
         lastTimeAttackPoint = -1;
 
+        // 단계가 올라갈수록 생성 간격을 줄인다.
         currentSpawnInterval = Mathf.Max(
             minSpawnInterval,
             spawnInterval -
-            Mathf.Max(0, round - 1) * spawnIntervalDecrease
+            Mathf.Max(0, stage - 1) * spawnIntervalDecrease
         );
 
         enabled = true;
@@ -134,14 +135,18 @@ public class TargetSpawner : MonoBehaviour
                  targetPrefabs[0] == null ||
                  targetPrefabs[0].Type != TargetType.Static)
         {
-            error = "Target Prefabs의 Element 0에 Static 타겟을 연결해 주세요.";
+            error =
+                "Target Prefabs의 Element 0에 Static 타겟을 연결해 주세요.";
+
             return false;
         }
 
         if (mode == GameMode.ReactionTime)
         {
             if (reactionSpawnPoint != null)
+            {
                 return true;
+            }
 
             error = "Reaction Spawn Point를 연결해 주세요.";
             return false;
@@ -156,7 +161,9 @@ public class TargetSpawner : MonoBehaviour
             foreach (Transform point in spawnPoints)
             {
                 if (point == null)
+                {
                     continue;
+                }
 
                 if (!found)
                 {
@@ -177,7 +184,9 @@ public class TargetSpawner : MonoBehaviour
              (max.x - min.x <= 0.01f ||
               max.y - min.y <= 0.01f)))
         {
-            error = "Spawn Points 연결 및 가로·세로 이동 범위를 확인해 주세요.";
+            error =
+                "Spawn Points 연결 및 가로·세로 이동 범위를 확인해 주세요.";
+
             return false;
         }
 
@@ -210,7 +219,8 @@ public class TargetSpawner : MonoBehaviour
         {
             if (spawnPoints[i] == null)
             {
-                error = "Spawn Points의 Element " + i +
+                error =
+                    "Spawn Points의 Element " + i +
                     "에 스폰 포인트를 연결해 주세요.";
 
                 return false;
@@ -226,7 +236,9 @@ public class TargetSpawner : MonoBehaviour
 
                 if (distance < 0.01f)
                 {
-                    error = "메모리 모드의 스폰 포인트 위치가 겹쳐 있습니다.";
+                    error =
+                        "메모리 모드의 스폰 포인트 위치가 겹쳐 있습니다.";
+
                     return false;
                 }
             }
@@ -238,7 +250,9 @@ public class TargetSpawner : MonoBehaviour
     private void Update()
     {
         if (!OwnsSession || !gameManager.IsPlaying)
+        {
             return;
+        }
 
         if (GameSettings.SelectedMode == GameMode.TimeAttack)
         {
@@ -261,10 +275,12 @@ public class TargetSpawner : MonoBehaviour
             return;
         }
 
-        // 라운드 모드에서만 일정 간격으로 타겟을 생성한다.
+        // score mode에서만 일정 간격으로 타겟을 생성한다.
         // 메모리 타겟은 SpawnMemoryTargets에서 한 번에 생성한다.
-        if (GameSettings.SelectedMode != GameMode.Round)
+        if (GameSettings.SelectedMode != GameMode.Score)
+        {
             return;
+        }
 
         spawnTimer += Time.deltaTime;
 
@@ -278,16 +294,20 @@ public class TargetSpawner : MonoBehaviour
     private void SpawnTarget()
     {
         if (!OwnsSession ||
-            GameSettings.SelectedMode != GameMode.Round)
+            GameSettings.SelectedMode != GameMode.Score)
         {
             return;
         }
 
         if (gameManager == null || !gameManager.IsPlaying)
+        {
             return;
+        }
 
         if (targetPrefabs == null || targetPrefabs.Length == 0)
+        {
             return;
+        }
 
         int activeCount = 0;
         int forbiddenCount = 0;
@@ -312,13 +332,18 @@ public class TargetSpawner : MonoBehaviour
         }
 
         if (activeCount >= maxActiveTargets)
+        {
             return;
+        }
 
         if (emptySlots.Count == 0)
+        {
             return;
+        }
 
+        // 단계에 따라 생성 가능한 타겟 종류를 늘린다.
         int availableTypeCount = Mathf.Min(
-            gameManager.CurrentRound,
+            gameManager.CurrentStage,
             targetPrefabs.Length
         );
 
@@ -330,7 +355,9 @@ public class TargetSpawner : MonoBehaviour
             ShootingTarget prefab = targetPrefabs[i];
 
             if (prefab == null)
+            {
                 continue;
+            }
 
             if (prefab.IsForbidden &&
                 forbiddenCount >= maxForbiddenTargets)
@@ -342,7 +369,9 @@ public class TargetSpawner : MonoBehaviour
         }
 
         if (candidates.Count == 0)
+        {
             return;
+        }
 
         int pointIndex = emptySlots[
             Random.Range(0, emptySlots.Count)
@@ -372,7 +401,9 @@ public class TargetSpawner : MonoBehaviour
         }
 
         if (gameManager == null || !gameManager.IsPlaying)
+        {
             return;
+        }
 
         if (targetPrefabs == null ||
             targetPrefabs.Length == 0 ||
@@ -401,7 +432,9 @@ public class TargetSpawner : MonoBehaviour
         }
 
         if (availablePoints.Count == 0)
+        {
             return;
+        }
 
         int pointIndex = availablePoints[
             Random.Range(0, availablePoints.Count)
@@ -444,13 +477,19 @@ public class TargetSpawner : MonoBehaviour
     public bool SpawnReactionTarget(Action onHit)
     {
         if (GameSettings.SelectedMode != GameMode.ReactionTime)
+        {
             return false;
+        }
 
         if (!IsReactionConfigured)
+        {
             return false;
+        }
 
         if (!gameManager.IsPlaying || onHit == null)
+        {
             return false;
+        }
 
         ClearReactionTarget();
 
@@ -465,7 +504,9 @@ public class TargetSpawner : MonoBehaviour
         reactionTarget.InitializeForReaction(() =>
         {
             if (version != sessionVersion || !OwnsSession)
+            {
                 return;
+            }
 
             reactionTarget = null;
 
@@ -484,7 +525,9 @@ public class TargetSpawner : MonoBehaviour
     public void ClearReactionTarget()
     {
         if (reactionTarget == null)
+        {
             return;
+        }
 
         reactionTarget.gameObject.SetActive(false);
         Destroy(reactionTarget.gameObject);
@@ -522,7 +565,9 @@ public class TargetSpawner : MonoBehaviour
         foreach (Transform point in spawnPoints)
         {
             if (point == null)
+            {
                 continue;
+            }
 
             if (!foundPoint)
             {
@@ -578,7 +623,9 @@ public class TargetSpawner : MonoBehaviour
     private void ClearTrackingTarget()
     {
         if (trackingTargetObject == null)
+        {
             return;
+        }
 
         trackingTargetObject.SetActive(false);
         Destroy(trackingTargetObject);
@@ -603,7 +650,7 @@ public class TargetSpawner : MonoBehaviour
             return null;
         }
 
-        // 다시 시작하거나 다음 라운드로 넘어갈 때
+        // 다시 시작하거나 다음 단계로 넘어갈 때
         // 이전 타겟이 남아 있지 않도록 정리한다.
         ClearActiveTargets();
 
@@ -619,8 +666,7 @@ public class TargetSpawner : MonoBehaviour
 
             activeTargets[i] = newTarget;
 
-            // 일반 Initialize를 호출하지 않으므로
-            // 제한 시간이 지나도 자동으로 제거되지 않는다.
+            // 메모리 타겟은 제한 시간이 지나도 자동 제거되지 않는다.
             newTarget.InitializeForMemory(this, i);
         }
 
@@ -633,17 +679,23 @@ public class TargetSpawner : MonoBehaviour
     public bool OwnsTarget(ShootingTarget target)
     {
         if (!OwnsSession || target == null)
+        {
             return false;
+        }
 
         if (target == reactionTarget)
+        {
             return true;
+        }
 
         if (activeTargets != null)
         {
             foreach (ShootingTarget active in activeTargets)
             {
                 if (target == active)
+                {
                     return true;
+                }
             }
         }
 
@@ -654,12 +706,16 @@ public class TargetSpawner : MonoBehaviour
     private void ClearActiveTargets()
     {
         if (activeTargets == null)
+        {
             return;
+        }
 
         for (int i = 0; i < activeTargets.Length; i++)
         {
             if (activeTargets[i] == null)
+            {
                 continue;
+            }
 
             activeTargets[i].gameObject.SetActive(false);
             Destroy(activeTargets[i].gameObject);

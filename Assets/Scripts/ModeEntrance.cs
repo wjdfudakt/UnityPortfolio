@@ -4,12 +4,14 @@ using UnityEngine;
 public class ModeEntrance : MonoBehaviour
 {
     [SerializeField] private GameManager gameManager;
-    [SerializeField] private GameMode mode;
-    [SerializeField] private string displayName = "Round";
+    [SerializeField] private GameMode mode = GameMode.Score;
+    [SerializeField] private string displayName = "score mode";
     [SerializeField] private TargetSpawner spawner;
     [SerializeField] private Transform playPoint;
     [SerializeField] private Transform exitPoint;
-    [SerializeField, Min(0.1f)] private float enterDuration = 2f;
+
+    [SerializeField, Min(0.1f)]
+    private float enterDuration = 2f;
 
     private BoxCollider area;
     private float dwellTime;
@@ -27,17 +29,25 @@ public class ModeEntrance : MonoBehaviour
 
     private void Update()
     {
-        if (gameManager == null || !gameManager.CanEnterZone
-            || gameManager.Player == null || !area.enabled)
+        if (gameManager == null ||
+            !gameManager.CanEnterZone ||
+            gameManager.Player == null ||
+            !area.enabled)
         {
             ResetDwell();
             return;
         }
 
-        // 플레이어 중심이 입장 상자 안에 있는지 매 프레임 확인한다.
-        // 순간이동 후 Trigger Exit 이벤트가 누락되어도 대기 상태가 남지 않는다.
-        Vector3 localCenter = transform.InverseTransformPoint(gameManager.Player.CenterPosition);
-        bool inside = new Bounds(area.center, area.size).Contains(localCenter);
+        // 순간이동 후에도 플레이어의 실제 위치로 입장 여부를 판단한다.
+        Vector3 localCenter = transform.InverseTransformPoint(
+            gameManager.Player.CenterPosition
+        );
+
+        bool inside = new Bounds(
+            area.center,
+            area.size
+        ).Contains(localCenter);
+
         if (!inside)
         {
             ResetDwell();
@@ -45,10 +55,17 @@ public class ModeEntrance : MonoBehaviour
         }
 
         dwellTime += Time.deltaTime;
+
         float duration = Mathf.Max(0.1f, enterDuration);
-        gameManager.ShowEntryPrompt(this,
-            displayName + "  " + Mathf.Max(0f, duration - dwellTime).ToString("F1") + " s");
-        if (dwellTime < duration) return;
+        float remaining = Mathf.Max(0f, duration - dwellTime);
+
+        gameManager.ShowEntryPrompt(
+            this,
+            displayName + "  " + remaining.ToString("F1") + " s"
+        );
+
+        if (dwellTime < duration)
+            return;
 
         dwellTime = 0f;
         gameManager.TryEnterZone(this);
@@ -57,7 +74,9 @@ public class ModeEntrance : MonoBehaviour
     private void ResetDwell()
     {
         dwellTime = 0f;
-        if (gameManager != null) gameManager.ClearEntryPrompt(this);
+
+        if (gameManager != null)
+            gameManager.ClearEntryPrompt(this);
     }
 
     private void OnDisable()

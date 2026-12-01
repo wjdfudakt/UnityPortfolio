@@ -38,6 +38,36 @@ public class DefenseModeController : MonoBehaviour
     [Header("작동 설정")]
     [SerializeField, Min(1f)] private float activationDuration = 60f;
 
+    [Header("수비팀 해체")]
+    [SerializeField, Min(0.1f)]
+    private float defuseDuration = 3f;
+
+    [Tooltip("적과 장치 사이의 수평 거리가 이 값 이하여야 해체할 수 있다.")]
+    [SerializeField, Min(0.1f)]
+    private float defuseDistance = 1.5f;
+
+    private DefenseEnemy defusingEnemy;
+    private float defuseElapsed;
+
+    public DefenseEnemy DefusingEnemy => defusingEnemy;
+
+    public float DefuseProgress =>
+        defusingEnemy != null
+            ? Mathf.Clamp01(
+                defuseElapsed / Mathf.Max(0.1f, defuseDuration))
+            : 0f;
+
+    [Header("플레이어 체력")]
+    [SerializeField, Min(1f)]
+    private float maxPlayerHealth = 100f;
+
+    [Header("실행 중 확인용")]
+    [SerializeField]
+    private float currentPlayerHealth;
+
+    public float MaxPlayerHealth => Mathf.Max(1f, maxPlayerHealth);
+    public float CurrentPlayerHealth => currentPlayerHealth;
+
     private GameManager gameManager;
     private GameObject objectiveInstance;
 
@@ -95,8 +125,6 @@ public class DefenseModeController : MonoBehaviour
             return false;
         }
 
-        running = true;
-
         if (enemyPrefab == null ||
             enemySpawnPoints == null ||
             enemySpawnPoints.Length == 0)
@@ -122,14 +150,20 @@ public class DefenseModeController : MonoBehaviour
             }
         }
 
+        // 모드 시작과 재도전 때마다 체력을 전부 회복한다.
+        currentPlayerHealth = MaxPlayerHealth;
+
         activationRemaining = Mathf.Max(1f, activationDuration);
+
+        // 필요한 참조를 모두 확인한 뒤 진행을 시작한다.
+        running = true;
 
         gameManager.SetDefenseStatus("설치 구역으로 이동하세요.");
         return true;
     }
 
     // GameManager.Update에서 호출한다.
-    // 이 스크립트에는 별도의 Update 함수를 만들지 않는다.
+    // 별도의 Update 함수는 만들지 않는다.
     public void Tick()
     {
         if (!running)
@@ -143,15 +177,17 @@ public class DefenseModeController : MonoBehaviour
             return;
         }
 
+        // ----------------------------------------
+        // 설치 완료 후: 작동 시간, 적 생성, 해체 처리
+        // ----------------------------------------
         if (IsPlanted)
         {
-            // 준비 시간에도 스파이크의 작동 시간은 줄어든다.
+            // 수비팀 등장 대기 중에도 작동 시간은 줄어든다.
             activationRemaining = Mathf.Max(
                 0f,
                 activationRemaining - Time.deltaTime
             );
 
-            // 스파이크가 먼저 작동했다면 적을 추가로 생성하지 않는다.
             if (activationRemaining <= 0f)
             {
                 StopRun();
@@ -173,7 +209,7 @@ public class DefenseModeController : MonoBehaviour
 
                 if (enemySpawnRemaining <= 0f)
                 {
-                    // 대기가 끝난 시점에 한 번만 생성한다.
+                    // 대기가 끝나면 한 번만 생성한다.
                     waitingForEnemies = false;
 
                     if (!SpawnEnemies())
@@ -189,31 +225,49 @@ public class DefenseModeController : MonoBehaviour
                 }
             }
 
+            // 적 생성 대기 여부와 관계없이 해체 상태를 갱신한다.
+            UpdateDefuse();
+
+            // 해체 완료로 모드가 끝났다면 문구를 덮어쓰지 않는다.
+            if (!running)
+                return;
+
             if (waitingForEnemies)
             {
                 gameManager.SetDefenseStatus(
-                    "작동까지: "
-                    + activationRemaining.ToString("F1")
-                    + "초"
-                    + "\n수비팀 등장까지: "
-                    + enemySpawnRemaining.ToString("F1")
-                    + "초"
+                    "작동까지: " +
+                    activationRemaining.ToString("F1") +
+                    "초\n수비팀 등장까지: " +
+                    enemySpawnRemaining.ToString("F1") +
+                    "초"
                 );
             }
             else
             {
-                gameManager.SetDefenseStatus(
-                    "작동까지: "
-                    + activationRemaining.ToString("F1")
-                    + "초"
-                    + "\n남은 수비팀: "
-                    + AliveEnemyCount
-                );
+                string message =
+                    "작동까지: " +
+                    activationRemaining.ToString("F1") +
+                    "초\n남은 수비팀: " +
+                    AliveEnemyCount;
+
+                if (defusingEnemy != null)
+                {
+                    message +=
+                        "\n스파이크 해체 중: " +
+                        Mathf.FloorToInt(DefuseProgress * 100f) +
+                        "%";
+                }
+
+                gameManager.SetDefenseStatus(message);
             }
 
+            // 설치가 끝났으므로 아래의 설치 입력 처리는 실행하지 않는다.
             return;
         }
 
+        // ----------------------------------------
+        // 설치 전: 구역 확인 및 E키 입력 처리
+        // ----------------------------------------
         HubPlayerController player = gameManager.Player;
         Keyboard keyboard = Keyboard.current;
         Mouse mouse = Mouse.current;
@@ -227,7 +281,11 @@ public class DefenseModeController : MonoBehaviour
         if (!ContainsPoint(player.CenterPosition))
         {
             CancelPlanting();
-            gameManager.SetDefenseStatus("설치 구역으로 이동하세요.");
+
+            gameManager.SetDefenseStatus(
+                "설치 구역으로 이동하세요."
+            );
+
             return;
         }
 
@@ -279,6 +337,7 @@ public class DefenseModeController : MonoBehaviour
                 gameManager.SetDefenseStatus(
                     "설치할 공간이 부족합니다."
                 );
+
                 return;
             }
 
@@ -287,7 +346,7 @@ public class DefenseModeController : MonoBehaviour
             IsPlanting = true;
         }
 
-        // 외부 요인으로 밀리는 경우도 수평 위치가 변하면 취소한다.
+        // 외부 요인으로 밀려도 수평 위치가 변하면 취소한다.
         Vector3 movement =
             player.transform.position - playerStartPosition;
 
@@ -300,7 +359,11 @@ public class DefenseModeController : MonoBehaviour
                 player))
         {
             CancelPlanting();
-            gameManager.SetDefenseStatus("설치가 취소되었습니다.");
+
+            gameManager.SetDefenseStatus(
+                "설치가 취소되었습니다."
+            );
+
             return;
         }
 
@@ -310,9 +373,9 @@ public class DefenseModeController : MonoBehaviour
         float progress = Mathf.Clamp01(plantElapsed / duration);
 
         gameManager.SetDefenseStatus(
-            "설치 중: "
-            + Mathf.FloorToInt(progress * 100f)
-            + "%"
+            "설치 중: " +
+            Mathf.FloorToInt(progress * 100f) +
+            "%"
         );
 
         if (plantElapsed < duration)
@@ -328,17 +391,18 @@ public class DefenseModeController : MonoBehaviour
         objectiveInstance.SetActive(true);
 
         activationRemaining = Mathf.Max(1f, activationDuration);
+
         CancelPlanting();
 
-        // 설치 직후에는 적을 생성하지 않고 준비 시간을 제공한다.
+        // 설치 완료 후 설정된 시간만큼 기다렸다가 수비팀을 생성한다.
         enemySpawnRemaining = Mathf.Max(0f, enemySpawnDelay);
         waitingForEnemies = true;
 
         gameManager.SetDefenseStatus(
-            "설치 완료!"
-            + "\n수비팀 등장까지: "
-            + enemySpawnRemaining.ToString("F1")
-            + "초"
+            "설치 완료!" +
+            "\n수비팀 등장까지: " +
+            enemySpawnRemaining.ToString("F1") +
+            "초"
         );
     }
 
@@ -552,8 +616,50 @@ public class DefenseModeController : MonoBehaviour
 
         if (!enemy.IsAlive)
         {
+            // 해체 담당자를 처치하면 진행도를 즉시 초기화한다.
+            if (defusingEnemy == enemy)
+            {
+                ResetDefuse();
+            }
+
             enemies.Remove(enemy);
             defeatedEnemies++;
+        }
+
+        return true;
+    }
+
+    public bool TakePlayerDamage(float damage)
+    {
+        // 방어 모드가 진행 중일 때만 피해를 받는다.
+        if (!running ||
+            gameManager == null ||
+            !gameManager.IsDefense ||
+            !gameManager.IsPlaying ||
+            !gameManager.CanLook ||
+            gameManager.Player == null ||
+            currentPlayerHealth <= 0f ||
+            damage <= 0f ||
+            float.IsNaN(damage) ||
+            float.IsInfinity(damage))
+        {
+            return false;
+        }
+
+        currentPlayerHealth = Mathf.Max(
+            0f,
+            currentPlayerHealth - damage
+        );
+
+        if (currentPlayerHealth <= 0f)
+        {
+            // 다른 적이 같은 프레임에 추가 공격하지 않도록 먼저 멈춘다.
+            StopRun();
+
+            gameManager.FinishDefense(
+                false,
+                "플레이어가 쓰러졌습니다."
+            );
         }
 
         return true;
@@ -580,6 +686,88 @@ public class DefenseModeController : MonoBehaviour
         );
     }
 
+    public bool TryStartDefuse(DefenseEnemy enemy)
+    {
+        if (!running ||
+            !enemiesSpawned ||
+            !IsPlanted ||
+            gameManager == null ||
+            !gameManager.IsDefense ||
+            !gameManager.IsPlaying ||
+            !gameManager.CanLook ||
+            enemy == null ||
+            !enemy.IsAlive ||
+            !enemies.Contains(enemy))
+        {
+            return false;
+        }
+
+        // 기존 담당자가 죽거나 범위를 벗어났으면 담당을 해제한다.
+        if (!CanContinueDefuse())
+        {
+            ResetDefuse();
+        }
+
+        // 이미 다른 적이 해체하고 있으면 참여할 수 없다.
+        if (defusingEnemy != null && defusingEnemy != enemy)
+            return false;
+
+        if (!enemy.CanDefuseObjective(
+            ObjectiveTransform,
+            defuseDistance))
+        {
+            return false;
+        }
+
+        if (defusingEnemy == null)
+        {
+            defusingEnemy = enemy;
+            defuseElapsed = 0f;
+        }
+
+        return true;
+    }
+
+    private bool CanContinueDefuse()
+    {
+        return defusingEnemy != null &&
+               defusingEnemy.IsAlive &&
+               defusingEnemy.isActiveAndEnabled &&
+               enemies.Contains(defusingEnemy) &&
+               defusingEnemy.CanDefuseObjective(
+                   ObjectiveTransform,
+                   defuseDistance
+               );
+    }
+
+    private void UpdateDefuse()
+    {
+        if (!CanContinueDefuse())
+        {
+            ResetDefuse();
+            return;
+        }
+
+        // 적의 수와 관계없이 매 프레임 한 번만 증가한다.
+        defuseElapsed += Time.deltaTime;
+
+        if (defuseElapsed < Mathf.Max(0.1f, defuseDuration))
+            return;
+
+        StopRun();
+
+        gameManager.FinishDefense(
+            false,
+            "수비팀이 스파이크를 해체했습니다."
+        );
+    }
+
+    private void ResetDefuse()
+    {
+        defusingEnemy = null;
+        defuseElapsed = 0f;
+    }
+
     public void CancelPlanting()
     {
         IsPlanting = false;
@@ -591,6 +779,7 @@ public class DefenseModeController : MonoBehaviour
     {
         running = false;
         CancelPlanting();
+        ResetDefuse();
 
         // 결과 표시나 모드 종료 후에는 적이 생성되지 않게 한다.
         waitingForEnemies = false;

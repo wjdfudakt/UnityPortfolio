@@ -7,14 +7,18 @@ public class StartMenu : MonoBehaviour
     {
         Time.timeScale = 1f;
         AudioListener.pause = false;
+
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
     }
 
     public void StartGame()
     {
-        GameManager.ResetRounds();
-        GameSettings.SelectedMode = GameMode.Round;
+        // 이전 진행 단계를 초기화한다.
+        GameManager.ResetStages();
+
+        GameSettings.SelectedMode = GameMode.Score;
+
         SceneManager.LoadScene("GameScene");
     }
 

@@ -507,7 +507,7 @@ public class AchievementManager : MonoBehaviour
 
         if (type == TargetType.Forbidden)
         {
-            if (sessionMode == GameMode.Round &&
+            if (sessionMode == GameMode.Score &&
                 sessionForbiddenHits < int.MaxValue)
             {
                 sessionForbiddenHits++;
@@ -654,7 +654,7 @@ public class AchievementManager : MonoBehaviour
 
         switch (sessionMode)
         {
-            case GameMode.Round:
+            case GameMode.Score:
                 ReportProgress(
                     AchievementCondition.ClearRound,
                     attemptRound
@@ -850,7 +850,7 @@ public class AchievementManager : MonoBehaviour
     {
         switch (mode)
         {
-            case GameMode.Round:
+            case GameMode.Score:
                 return 1 << 0;
 
             case GameMode.TimeAttack:
