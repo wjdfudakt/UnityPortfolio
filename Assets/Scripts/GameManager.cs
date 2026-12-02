@@ -20,6 +20,21 @@ public class GameManager : MonoBehaviour
     [Header("Defense Mode")]
     [SerializeField] private DefenseModeController defenseController;
 
+    [Header("Round Mode")]
+    [SerializeField] private RoundEnemy[] roundEnemies;
+
+    [Header("Round Player Health")]
+    [SerializeField, Min(1f)]
+    private float roundMaxPlayerHealth = 100f;
+    [SerializeField]
+    private float roundCurrentPlayerHealth;
+    public float RoundMaxPlayerHealth =>
+        Mathf.Max(1f, roundMaxPlayerHealth);
+    public float RoundCurrentPlayerHealth =>
+        roundCurrentPlayerHealth;
+    public bool IsRoundSession =>
+        hasSession && IsRoundMode;
+
     [Header("Achievement UI")]
     [SerializeField] private GameObject achievementsPanel;
 
@@ -265,9 +280,13 @@ public class GameManager : MonoBehaviour
     public bool IsHub => CanLook && !hasSession;
 
     // 허브와 플레이 중인 방어 모드에서 이동할 수 있다.
+    // 허브와 진행 중인 방어·라운드 모드에서 이동할 수 있다.
     public bool CanMove =>
         CanLook &&
-        (!hasSession || (IsDefense && IsPlaying));
+        (
+            !hasSession ||
+            ((IsDefense || IsRoundMode) && IsPlaying)
+        );
 
     public bool CanEnterZone => IsHub;
 
@@ -295,6 +314,9 @@ public class GameManager : MonoBehaviour
     public bool IsDefense =>
         GameSettings.SelectedMode == GameMode.Defense;
 
+    public bool IsRoundMode =>
+        GameSettings.SelectedMode == GameMode.Round;
+
     public int CurrentStage => stageIndex + 1;
 
     private int TargetScore =>
@@ -317,6 +339,7 @@ public class GameManager : MonoBehaviour
                        IsTracking ||
                        IsMemory ||
                        IsDefense ||
+                       IsRoundMode ||
                        Time.time < endTime
                    );
         }
@@ -390,7 +413,83 @@ public class GameManager : MonoBehaviour
         initialized = true;
         resumeFrame = Time.frameCount;
 
+        StopRoundEnemies();
         ApplyCursor();
+    }
+
+    private void UpdateRoundEnemySimulation()
+    {
+        if (roundEnemies == null)
+            return;
+
+        bool canAct =
+            hasSession &&
+            IsRoundMode &&
+            IsPlaying &&
+            CanLook;
+
+        foreach (RoundEnemy enemy in roundEnemies)
+        {
+            if (enemy != null)
+            {
+                enemy.SetSimulationEnabled(canAct);
+            }
+        }
+    }
+
+    private bool BeginRoundEnemies()
+    {
+        StopRoundEnemies();
+
+        if (roundEnemies == null || roundEnemies.Length == 0)
+        {
+            Debug.LogError(
+                "GameManager의 Round Enemies에 배치한 적들을 연결하세요.",
+                this
+            );
+            return false;
+        }
+
+        // 먼저 모든 참조를 확인한다.
+        for (int i = 0; i < roundEnemies.Length; i++)
+        {
+            if (roundEnemies[i] == null ||
+                !roundEnemies[i].isActiveAndEnabled)
+            {
+                Debug.LogError(
+                    "Round Enemies의 " + i +
+                    "번 적이 비어 있거나 비활성화되어 있습니다.",
+                    this
+                );
+                return false;
+            }
+        }
+
+        foreach (RoundEnemy enemy in roundEnemies)
+        {
+            if (!enemy.BeginRun(this))
+            {
+                // 일부 적만 시작된 경우에도 모두 정지한다.
+                StopRoundEnemies();
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void StopRoundEnemies()
+    {
+        if (roundEnemies == null)
+            return;
+
+        foreach (RoundEnemy enemy in roundEnemies)
+        {
+            if (enemy != null)
+            {
+                enemy.EndRun();
+            }
+        }
     }
 
     private bool ValidateRequiredReferences()
@@ -507,8 +606,16 @@ public class GameManager : MonoBehaviour
             return;
         }
 
+        // ESC 입력을 처리한 뒤 적에게 변경된 상태를 전달한다.
+        UpdateRoundEnemySimulation();
+
         if (!hasSession || hasEnded || isPaused)
             return;
+
+        if (IsRoundMode)
+        {
+            return;
+        }
 
         // 방어 모드의 설치 및 작동 시간은 별도로 처리한다.
         if (IsDefense)
@@ -1232,7 +1339,7 @@ public class GameManager : MonoBehaviour
 
     private void UpdateTimeText()
     {
-        if (IsDefense)
+        if (IsDefense || IsRoundMode)
             return;
 
         if (IsMemory)
@@ -1605,6 +1712,8 @@ public class GameManager : MonoBehaviour
 
     public void ReturnToMainMenu()
     {
+        StopRoundEnemies();
+
         if (defenseController != null)
             defenseController.EndRun();
 
@@ -1679,14 +1788,20 @@ public class GameManager : MonoBehaviour
                 "입장 구역의 Play Point / Exit Point를 연결해 주세요.",
                 entrance
             );
-
             return false;
         }
 
-        bool enteringDefense = entrance.Mode == GameMode.Defense;
+        bool enteringDefense =
+            entrance.Mode == GameMode.Defense;
 
-        // 기존 사격 모드만 TargetSpawner를 사용한다.
-        if (!enteringDefense)
+        bool enteringRound =
+            entrance.Mode == GameMode.Round;
+
+        bool usesTargetSpawner =
+            !enteringDefense && !enteringRound;
+
+        // 기존 사격 모드만 표적 스포너를 사용한다.
+        if (usesTargetSpawner)
         {
             if (entrance.Spawner == null)
             {
@@ -1694,7 +1809,6 @@ public class GameManager : MonoBehaviour
                     "입장 구역의 Spawner를 연결해 주세요.",
                     entrance
                 );
-
                 return false;
             }
 
@@ -1709,9 +1823,9 @@ public class GameManager : MonoBehaviour
 
         activeEntrance = entrance;
 
-        targetSpawner = enteringDefense
-            ? null
-            : entrance.Spawner;
+        targetSpawner = usesTargetSpawner
+            ? entrance.Spawner
+            : null;
 
         GameSettings.SelectedMode = entrance.Mode;
 
@@ -1722,15 +1836,15 @@ public class GameManager : MonoBehaviour
 
         if (AchievementManager.Instance != null)
         {
-            if (enteringDefense)
-            {
-                AchievementManager.Instance.EndSession();
-            }
-            else
+            if (usesTargetSpawner)
             {
                 AchievementManager.Instance.BeginSession(
                     GameSettings.SelectedMode
                 );
+            }
+            else
+            {
+                AchievementManager.Instance.EndSession();
             }
         }
 
@@ -1751,8 +1865,8 @@ public class GameManager : MonoBehaviour
             return;
         }
 
-        // 방어 모드는 TargetSpawner 없이 시작한다.
-        if (!IsDefense)
+        // 방어 모드와 라운드 모드는 TargetSpawner 없이 시작한다.
+        if (!IsDefense && !IsRoundMode)
         {
             if (targetSpawner == null)
             {
@@ -1820,6 +1934,26 @@ public class GameManager : MonoBehaviour
         resumeFrame = Time.frameCount;
 
         ApplyCursor();
+
+        if (IsRoundMode)
+        {
+            roundCurrentPlayerHealth = RoundMaxPlayerHealth;
+
+            modeStatusText.text = "라운드 모드";
+            timeText.text = "설치 구역으로 이동하세요.";
+
+            if (!BeginRoundEnemies())
+            {
+                Debug.LogError(
+                    "라운드 모드의 적을 준비하지 못했습니다.",
+                    this
+                );
+
+                CancelMode();
+            }
+
+            return;
+        }
 
         if (IsDefense)
         {
@@ -1931,6 +2065,80 @@ public class GameManager : MonoBehaviour
         ApplyCursor();
     }
 
+    public bool ApplyRoundPlayerDamage(float damage)
+    {
+        if (!IsRoundSession ||
+            !IsPlaying ||
+            !CanLook ||
+            roundCurrentPlayerHealth <= 0f ||
+            damage <= 0f ||
+            float.IsNaN(damage) ||
+            float.IsInfinity(damage))
+        {
+            return false;
+        }
+
+        roundCurrentPlayerHealth = Mathf.Max(
+            0f,
+            roundCurrentPlayerHealth - damage
+        );
+
+        if (roundCurrentPlayerHealth <= 0f)
+        {
+            FinishRound(false, "플레이어가 사망했습니다.");
+        }
+
+        return true;
+    }
+
+    public void FinishRound(bool cleared, string reason)
+    {
+        if (!IsRoundSession || hasEnded)
+            return;
+
+        hasEnded = true;
+        lastRunCompleted = cleared;
+        scoreStageCleared = false;
+
+        autoNextStagePending = false;
+        autoNextStageTime = 0f;
+
+        StopRoundEnemies();
+
+        playerShooting.ResetFeedback();
+
+        if (crosshairUI != null)
+        {
+            crosshairUI.ResetFeedback();
+        }
+
+        resultTitle.text = cleared
+            ? "라운드 성공"
+            : "라운드 실패";
+
+        finalScoreText.text = reason;
+
+        resultStatsText.text =
+            "발사 횟수: " + shootingStats.TotalShots;
+
+        bestScoreText.gameObject.SetActive(false);
+
+        if (nextStageButton != null)
+        {
+            nextStageButton.SetActive(false);
+        }
+
+        restartButton.SetActive(true);
+        restartButtonText.text = "다시 도전";
+
+        modeStatusText.text = "라운드 모드";
+        timeText.text = cleared ? "성공!" : "실패";
+
+        resultPanel.SetActive(true);
+
+        ApplyCursor();
+    }
+
     public void ContinueMode()
     {
         if (!initialized || !hasSession || !hasEnded)
@@ -1942,6 +2150,7 @@ public class GameManager : MonoBehaviour
             stageIndex++;
         }
 
+        // 라운드 모드도 같은 씬에서 다시 초기화한다.
         BeginAttempt();
     }
 
@@ -1949,6 +2158,8 @@ public class GameManager : MonoBehaviour
     {
         if (!initialized || !hasSession)
             return;
+
+        StopRoundEnemies();
 
         if (defenseController != null)
             defenseController.EndRun();
@@ -2030,7 +2241,8 @@ public class GameManager : MonoBehaviour
             visible &&
             !IsReactionTime &&
             !IsMemory &&
-            !IsDefense
+            !IsDefense &&
+            !IsRoundMode
         );
     }
 

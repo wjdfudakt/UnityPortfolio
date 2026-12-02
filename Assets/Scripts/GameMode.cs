@@ -5,7 +5,8 @@ public enum GameMode
     ReactionTime = 2,
     Tracking = 3,
     Memory = 4,
-    Defense = 5
+    Defense = 5,
+    Round = 6
 }
 
 public static class GameSettings

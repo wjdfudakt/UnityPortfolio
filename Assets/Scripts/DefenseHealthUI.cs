@@ -35,22 +35,28 @@ public class DefenseHealthUI : MonoBehaviour
                 ? gameManager.ActiveDefense
                 : null;
 
-        // 허브와 다른 사격 모드에서는 체력 표시를 숨긴다.
-        // 스크립트는 계속 실행되어야 하므로 텍스트만 숨긴다.
-        bool visible = defense != null;
+        bool roundVisible =
+            gameManager != null &&
+            gameManager.IsRoundSession;
 
-        if (healthText.enabled != visible)
-        {
-            healthText.enabled = visible;
-        }
+        bool visible = roundVisible || defense != null;
+
+        healthText.enabled = visible;
 
         if (!visible)
             return;
 
-        int current = Mathf.CeilToInt(defense.CurrentPlayerHealth);
-        int maximum = Mathf.CeilToInt(defense.MaxPlayerHealth);
+        float current = roundVisible
+            ? gameManager.RoundCurrentPlayerHealth
+            : defense.CurrentPlayerHealth;
 
-        string nextText = "체력: " + current + " / " + maximum;
+        float maximum = roundVisible
+            ? gameManager.RoundMaxPlayerHealth
+            : defense.MaxPlayerHealth;
+
+        string nextText =
+            "체력: " + Mathf.CeilToInt(current) +
+            " / " + Mathf.CeilToInt(maximum);
 
         if (healthText.text != nextText)
         {
