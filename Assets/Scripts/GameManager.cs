@@ -3,6 +3,8 @@ using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using UnityEngine.Serialization;
 using TMPro;
+using System.Collections.Generic;
+using UnityEngine.AI;
 
 [DefaultExecutionOrder(-100)]
 public class GameManager : MonoBehaviour
@@ -22,6 +24,95 @@ public class GameManager : MonoBehaviour
 
     [Header("Round Mode")]
     [SerializeField] private RoundEnemy[] roundEnemies;
+
+    [Header("Round Reinforcements")]
+    [SerializeField] private RoundEnemy roundReinforcementPrefab;
+    [SerializeField] private Transform[] roundReinforcementSpawnPoints;
+
+    [SerializeField, Min(0.1f)]
+    private float roundReinforcementInterval = 10f;
+
+    [SerializeField, Min(1)]
+    private int roundReinforcementsPerWave = 2;
+
+    [SerializeField, Min(1)]
+    private int roundMaxAliveReinforcements = 6;
+
+    [Header("Round Reinforcements - 실행 중 확인용")]
+    [SerializeField] private float roundReinforcementRemaining;
+
+    // 처음부터 배치한 적과 구분해서 관리한다.
+    private readonly List<RoundEnemy> roundReinforcements =
+        new List<RoundEnemy>();
+
+    private int roundReinforcementSpawnIndex;
+
+    [Header("Round Bomb")]
+    [SerializeField] private BoxCollider roundPlantZone;
+    [SerializeField] private Collider[] roundFloorColliders;
+    [SerializeField] private GameObject roundObjectivePrefab;
+
+    [SerializeField, Min(0.1f)]
+    private float roundPlantDuration = 3f;
+
+    [SerializeField, Min(1f)]
+    private float roundActivationDuration = 60f;
+
+    [SerializeField, Min(0.6f)]
+    private float roundPlantDistance = 0.9f;
+
+    [Header("Round Bomb - 실행 중 확인용")]
+    [SerializeField] private bool roundIsPlanting;
+    [SerializeField] private bool roundBombPlanted;
+    [SerializeField] private float roundPlantElapsed;
+    [SerializeField] private float roundBombRemaining;
+
+    private GameObject roundObjectiveInstance;
+
+    private Vector3 roundPlantPosition;
+    private Vector3 roundPlantPlayerPosition;
+    private Quaternion roundPlantRotation;
+
+    [Header("Round Retake")]
+    [SerializeField, Min(0f)]
+    private float roundRetakeDelay = 8f;
+
+    [SerializeField, Min(0.1f)]
+    private float roundDefuseDuration = 3f;
+
+    [SerializeField, Min(0.5f)]
+    private float roundDefuseDistance = 1.5f;
+
+    [Header("Round Retake - 실행 중 확인용")]
+    [SerializeField] private float roundRetakeRemaining;
+    [SerializeField] private RoundEnemy roundDefusingEnemy;
+    [SerializeField] private float roundDefuseElapsed;
+
+    public RoundEnemy RoundDefusingEnemy =>
+    IsRoundSession && !hasEnded
+        ? roundDefusingEnemy
+        : null;
+
+    public float RoundDefuseDistance =>
+        Mathf.Max(0.5f, roundDefuseDistance);
+
+    public bool IsRoundRetakeReady =>
+        IsRoundSession &&
+        !hasEnded &&
+        roundBombPlanted &&
+        roundObjectiveInstance != null &&
+        roundRetakeRemaining <= 0f;
+
+    public bool IsRoundPlanting =>
+        IsRoundSession && roundIsPlanting;
+
+    public bool IsRoundBombPlanted =>
+        IsRoundSession && roundBombPlanted;
+
+    public Transform RoundObjectiveTransform =>
+        roundObjectiveInstance != null
+            ? roundObjectiveInstance.transform
+            : null;
 
     [Header("Round Player Health")]
     [SerializeField, Min(1f)]
@@ -283,6 +374,7 @@ public class GameManager : MonoBehaviour
     // 허브와 진행 중인 방어·라운드 모드에서 이동할 수 있다.
     public bool CanMove =>
         CanLook &&
+        !IsRoundPlanting &&
         (
             !hasSession ||
             ((IsDefense || IsRoundMode) && IsPlaying)
@@ -417,18 +509,325 @@ public class GameManager : MonoBehaviour
         ApplyCursor();
     }
 
-    private void UpdateRoundEnemySimulation()
+    private bool ValidateRoundReinforcementSetup()
     {
-        if (roundEnemies == null)
+        if (roundReinforcementPrefab == null)
+        {
+            Debug.LogError(
+                "Round Reinforcement Prefab에 증원용 프리팹을 연결하세요.",
+                this
+            );
+            return false;
+        }
+
+        NavMeshAgent prefabAgent =
+            roundReinforcementPrefab.GetComponent<NavMeshAgent>();
+
+        if (!roundReinforcementPrefab.gameObject.activeSelf ||
+            !roundReinforcementPrefab.enabled ||
+            prefabAgent == null ||
+            !prefabAgent.enabled ||
+            roundReinforcementPrefab.EyePoint == null ||
+            roundReinforcementPrefab.Role != RoundEnemyRole.Guard)
+        {
+            Debug.LogError(
+                "증원 프리팹의 활성화, NavMeshAgent, Eye Point와 Guard 역할을 확인하세요.",
+                this
+            );
+            return false;
+        }
+
+        if (roundReinforcementSpawnPoints == null ||
+            roundReinforcementSpawnPoints.Length == 0)
+        {
+            Debug.LogError(
+                "Round Reinforcement Spawn Points에 생성 지점을 연결하세요.",
+                this
+            );
+            return false;
+        }
+
+        foreach (Transform point in roundReinforcementSpawnPoints)
+        {
+            if (point == null || !point.gameObject.activeInHierarchy)
+            {
+                Debug.LogError(
+                    "증원 생성 지점이 비어 있거나 비활성화되어 있습니다.",
+                    this
+                );
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private void UpdateRoundReinforcements()
+    {
+        if (!IsRoundSession ||
+            !IsPlaying ||
+            !CanLook ||
+            !IsRoundRetakeReady ||
+            Time.deltaTime <= 0f)
+        {
+            return;
+        }
+
+        // 처치된 증원은 삭제하고 생존 제한에서 제외한다.
+        for (int i = roundReinforcements.Count - 1; i >= 0; i--)
+        {
+            RoundEnemy enemy = roundReinforcements[i];
+
+            if (enemy != null && enemy.IsAlive)
+                continue;
+
+            if (enemy != null)
+            {
+                if (roundDefusingEnemy == enemy)
+                {
+                    ResetRoundDefuse();
+                }
+
+                enemy.gameObject.SetActive(false);
+                Destroy(enemy.gameObject);
+            }
+
+            roundReinforcements.RemoveAt(i);
+        }
+
+        // 첫 증원은 Retake 대기가 끝난 시점에 바로 생성한다.
+        // 두 번째부터는 이 타이머로 생성 간격을 계산한다.
+        roundReinforcementRemaining = Mathf.Max(
+            0f,
+            roundReinforcementRemaining - Time.deltaTime
+        );
+
+        if (roundReinforcementRemaining > 0f)
             return;
 
+        roundReinforcementRemaining =
+            Mathf.Max(0.1f, roundReinforcementInterval);
+
+        int availableSlots =
+            Mathf.Max(1, roundMaxAliveReinforcements)
+            - roundReinforcements.Count;
+
+        if (availableSlots <= 0)
+            return;
+
+        int requestedCount = Mathf.Min(
+            Mathf.Max(1, roundReinforcementsPerWave),
+            availableSlots
+        );
+
+        SpawnRoundReinforcementWave(requestedCount);
+    }
+
+    private void SpawnRoundReinforcementWave(int requestedCount)
+    {
+        if (roundReinforcementPrefab == null ||
+            roundReinforcementSpawnPoints == null ||
+            roundReinforcementSpawnPoints.Length == 0)
+        {
+            return;
+        }
+
+        int pointCount = roundReinforcementSpawnPoints.Length;
+        int spawnedCount = 0;
+
+        // 한 번의 증원에서는 각 생성 지점을 최대 한 번씩 사용한다.
+        for (int checkedCount = 0;
+             checkedCount < pointCount && spawnedCount < requestedCount;
+             checkedCount++)
+        {
+            int index = roundReinforcementSpawnIndex % pointCount;
+
+            roundReinforcementSpawnIndex =
+                (index + 1) % pointCount;
+
+            Transform point = roundReinforcementSpawnPoints[index];
+
+            if (!TryGetRoundReinforcementPosition(
+                point,
+                out Vector3 position))
+            {
+                continue;
+            }
+
+            Quaternion rotation = Quaternion.Euler(
+                0f,
+                point.eulerAngles.y,
+                0f
+            );
+
+            RoundEnemy enemy = Instantiate(
+                roundReinforcementPrefab,
+                position,
+                rotation
+            );
+
+            enemy.name = "RoundReinforcement";
+
+            if (!enemy.BeginRun(this))
+            {
+                enemy.gameObject.SetActive(false);
+                Destroy(enemy.gameObject);
+                continue;
+            }
+
+            // 해체 판정과 일시정지 처리에도 포함되도록 먼저 등록한다.
+            roundReinforcements.Add(enemy);
+            enemy.SetSimulationEnabled(true);
+
+            spawnedCount++;
+        }
+
+        if (spawnedCount == 0)
+        {
+            Debug.LogWarning(
+                "증원을 생성하지 못했습니다. 생성 지점의 빈 공간과 " +
+                "폭탄까지의 NavMesh 경로를 확인하세요. 다음 주기에 다시 시도합니다.",
+                this
+            );
+        }
+    }
+
+    private bool TryGetRoundReinforcementPosition(
+        Transform point,
+        out Vector3 position)
+    {
+        position = Vector3.zero;
+
+        if (point == null ||
+            !point.gameObject.activeInHierarchy ||
+            roundReinforcementPrefab == null ||
+            RoundObjectiveTransform == null)
+        {
+            return false;
+        }
+
+        NavMeshAgent prefabAgent =
+            roundReinforcementPrefab.GetComponent<NavMeshAgent>();
+
+        if (prefabAgent == null)
+            return false;
+
+        NavMeshQueryFilter filter = new NavMeshQueryFilter
+        {
+            agentTypeID = prefabAgent.agentTypeID,
+            areaMask = prefabAgent.areaMask
+        };
+
+        if (!NavMesh.SamplePosition(
+            point.position,
+            out NavMeshHit spawnHit,
+            0.5f,
+            filter))
+        {
+            return false;
+        }
+
+        // 다른 층의 NavMesh를 생성 위치로 선택하지 않는다.
+        if (Mathf.Abs(spawnHit.position.y - point.position.y) > 0.3f)
+            return false;
+
+        Vector3 objectivePosition = RoundObjectiveTransform.position;
+
+        if (!NavMesh.SamplePosition(
+            objectivePosition,
+            out NavMeshHit objectiveHit,
+            0.6f,
+            filter))
+        {
+            return false;
+        }
+
+        if (Mathf.Abs(
+            objectiveHit.position.y - objectivePosition.y) > 0.3f)
+        {
+            return false;
+        }
+
+        NavMeshPath path = new NavMeshPath();
+
+        if (!NavMesh.CalculatePath(
+            spawnHit.position,
+            objectiveHit.position,
+            filter,
+            path) ||
+            path.status != NavMeshPathStatus.PathComplete)
+        {
+            return false;
+        }
+
+        // 적의 몸이 들어갈 공간을 확인한다.
+        float radius = Mathf.Max(0.1f, prefabAgent.radius) + 0.1f;
+        float height = Mathf.Max(prefabAgent.height, radius * 2f);
+
+        Vector3 feet = spawnHit.position + Vector3.up * 0.05f;
+
+        Vector3 bottom = feet + Vector3.up * radius;
+        Vector3 top = feet + Vector3.up * (height - radius);
+
+        Physics.SyncTransforms();
+
+        if (Physics.CheckCapsule(
+            bottom,
+            top,
+            radius,
+            Physics.AllLayers,
+            QueryTriggerInteraction.Ignore))
+        {
+            return false;
+        }
+
+        position = spawnHit.position;
+        return true;
+    }
+
+    private void ClearRoundReinforcements()
+    {
+        foreach (RoundEnemy enemy in roundReinforcements)
+        {
+            if (enemy == null)
+                continue;
+
+            if (roundDefusingEnemy == enemy)
+            {
+                ResetRoundDefuse();
+            }
+
+            enemy.EndRun();
+            enemy.gameObject.SetActive(false);
+            Destroy(enemy.gameObject);
+        }
+
+        roundReinforcements.Clear();
+
+        roundReinforcementRemaining = 0f;
+        roundReinforcementSpawnIndex = 0;
+    }
+
+    private void UpdateRoundEnemySimulation()
+    {
         bool canAct =
             hasSession &&
             IsRoundMode &&
             IsPlaying &&
             CanLook;
 
-        foreach (RoundEnemy enemy in roundEnemies)
+        if (roundEnemies != null)
+        {
+            foreach (RoundEnemy enemy in roundEnemies)
+            {
+                if (enemy != null)
+                {
+                    enemy.SetSimulationEnabled(canAct);
+                }
+            }
+        }
+
+        foreach (RoundEnemy enemy in roundReinforcements)
         {
             if (enemy != null)
             {
@@ -480,10 +879,18 @@ public class GameManager : MonoBehaviour
 
     private void StopRoundEnemies()
     {
-        if (roundEnemies == null)
-            return;
+        if (roundEnemies != null)
+        {
+            foreach (RoundEnemy enemy in roundEnemies)
+            {
+                if (enemy != null)
+                {
+                    enemy.EndRun();
+                }
+            }
+        }
 
-        foreach (RoundEnemy enemy in roundEnemies)
+        foreach (RoundEnemy enemy in roundReinforcements)
         {
             if (enemy != null)
             {
@@ -614,6 +1021,8 @@ public class GameManager : MonoBehaviour
 
         if (IsRoundMode)
         {
+            UpdateRoundBomb();
+            UpdateRoundReinforcements();
             return;
         }
 
@@ -1247,7 +1656,7 @@ public class GameManager : MonoBehaviour
         if (!IsPlaying)
             return false;
 
-        if (IsDefensePlanting)
+        if (IsDefensePlanting || IsRoundPlanting)
             return false;
 
         if (IsTracking)
@@ -1713,6 +2122,7 @@ public class GameManager : MonoBehaviour
     public void ReturnToMainMenu()
     {
         StopRoundEnemies();
+        ResetRoundBomb();
 
         if (defenseController != null)
             defenseController.EndRun();
@@ -1855,6 +2265,8 @@ public class GameManager : MonoBehaviour
 
     private void BeginAttempt()
     {
+        ResetRoundBomb();
+
         autoNextStagePending = false;
         autoNextStageTime = 0f;
 
@@ -1942,6 +2354,12 @@ public class GameManager : MonoBehaviour
             modeStatusText.text = "라운드 모드";
             timeText.text = "설치 구역으로 이동하세요.";
 
+            if (!ValidateRoundBombSetup() || !ValidateRoundReinforcementSetup())
+            {
+                CancelMode();
+                return;
+            }
+
             if (!BeginRoundEnemies())
             {
                 Debug.LogError(
@@ -1950,6 +2368,7 @@ public class GameManager : MonoBehaviour
                 );
 
                 CancelMode();
+                return;
             }
 
             return;
@@ -2055,7 +2474,7 @@ public class GameManager : MonoBehaviour
             nextStageButton.SetActive(false);
 
         restartButton.SetActive(true);
-        restartButtonText.text = "다시 도전";
+        restartButtonText.text = "Retry";
 
         modeStatusText.text = "거점 방어";
         timeText.text = cleared ? "성공!" : "실패";
@@ -2063,6 +2482,464 @@ public class GameManager : MonoBehaviour
         resultPanel.SetActive(true);
 
         ApplyCursor();
+    }
+
+    private bool ValidateRoundBombSetup()
+    {
+        if (roundPlantZone == null ||
+            roundObjectivePrefab == null ||
+            roundFloorColliders == null ||
+            roundFloorColliders.Length == 0)
+        {
+            Debug.LogError(
+                "Round Bomb의 Plant Zone, Floor Colliders, " +
+                "Objective Prefab을 연결하세요.",
+                this
+            );
+            return false;
+        }
+
+        if (!roundPlantZone.enabled ||
+            !roundPlantZone.gameObject.activeInHierarchy ||
+            !roundPlantZone.isTrigger)
+        {
+            Debug.LogError(
+                "라운드 설치 구역을 활성화하고 Is Trigger를 체크하세요.",
+                roundPlantZone
+            );
+            return false;
+        }
+
+        foreach (Collider floor in roundFloorColliders)
+        {
+            if (floor == null ||
+                !floor.enabled ||
+                !floor.gameObject.activeInHierarchy ||
+                floor.isTrigger)
+            {
+                Debug.LogError(
+                    "Round Floor Colliders에는 활성화된 바닥 Collider를 " +
+                    "빈칸 없이 연결하세요. 바닥의 Is Trigger는 해제합니다.",
+                    this
+                );
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool IsInsideRoundPlantZone(Vector3 worldPosition)
+    {
+        if (roundPlantZone == null ||
+            !roundPlantZone.enabled ||
+            !roundPlantZone.gameObject.activeInHierarchy)
+        {
+            return false;
+        }
+
+        Vector3 localPosition =
+            roundPlantZone.transform.InverseTransformPoint(worldPosition);
+
+        Bounds localBounds = new Bounds(
+            roundPlantZone.center,
+            roundPlantZone.size
+        );
+
+        return localBounds.Contains(localPosition);
+    }
+
+    private bool TryFindRoundPlantPosition(out Vector3 position)
+    {
+        position = Vector3.zero;
+
+        if (player == null)
+            return false;
+
+        Vector3 forward = player.transform.forward;
+        forward.y = 0f;
+        forward.Normalize();
+
+        Vector3 candidate =
+            player.transform.position +
+            forward * Mathf.Max(0.6f, roundPlantDistance);
+
+        Ray floorRay = new Ray(
+            candidate + Vector3.up * 0.5f,
+            Vector3.down
+        );
+
+        bool foundFloor = false;
+        float nearestDistance = float.PositiveInfinity;
+
+        foreach (Collider floor in roundFloorColliders)
+        {
+            if (floor == null ||
+                !floor.enabled ||
+                !floor.gameObject.activeInHierarchy)
+            {
+                continue;
+            }
+
+            if (floor.Raycast(floorRay, out RaycastHit hit, 2f) &&
+                hit.normal.y >= 0.95f &&
+                hit.distance < nearestDistance)
+            {
+                nearestDistance = hit.distance;
+                position = hit.point;
+                foundFloor = true;
+            }
+        }
+
+        if (!foundFloor)
+            return false;
+
+        // 현재 플레이어의 원점은 발 위치를 기준으로 한다.
+        // 높은 엄폐물 위에서 아래쪽 바닥에 설치하는 것을 막는다.
+        if (Mathf.Abs(player.transform.position.y - position.y) > 0.4f)
+            return false;
+
+        // 바닥과 모델이 겹치지 않도록 조금 띄운다.
+        position += Vector3.up * 0.03f;
+
+        return IsRoundPlantPositionClear(position);
+    }
+
+    private bool IsRoundPlantPositionClear(Vector3 position)
+    {
+        // 폭탄의 네 모서리가 설치 구역 안에 있어야 한다.
+        for (int x = -1; x <= 1; x += 2)
+        {
+            for (int z = -1; z <= 1; z += 2)
+            {
+                Vector3 corner = position +
+                    new Vector3(x * 0.3f, 0.02f, z * 0.3f);
+
+                if (!IsInsideRoundPlantZone(corner))
+                    return false;
+            }
+        }
+
+        // 폭탄이 들어갈 공간에 벽, 엄폐물, 적 등이 있는지 확인한다.
+        // 검사 크기는 앞에서 만든 폭탄 모델보다 조금 넓다.
+        Collider[] overlaps = Physics.OverlapBox(
+            position + Vector3.up * 0.3f,
+            new Vector3(0.3f, 0.3f, 0.3f),
+            Quaternion.identity,
+            Physics.AllLayers,
+            QueryTriggerInteraction.Ignore
+        );
+
+        if (overlaps.Length > 0)
+            return false;
+
+        // 설치 위치가 가까워도 벽 너머라면 설치할 수 없다.
+        Vector3 start = player.CenterPosition;
+        Vector3 end = position + Vector3.up * 0.3f;
+        Vector3 direction = end - start;
+        float distance = direction.magnitude;
+
+        if (distance <= 0.001f)
+            return false;
+
+        RaycastHit[] hits = Physics.RaycastAll(
+            start,
+            direction / distance,
+            distance,
+            Physics.AllLayers,
+            QueryTriggerInteraction.Ignore
+        );
+
+        foreach (RaycastHit hit in hits)
+        {
+            Transform hitTransform = hit.collider.transform;
+
+            // 플레이어 자신은 장애물에서 제외한다.
+            if (hitTransform == player.transform ||
+                hitTransform.IsChildOf(player.transform))
+            {
+                continue;
+            }
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private void UpdateRoundBomb()
+    {
+        if (!IsRoundSession || !IsPlaying || !CanLook)
+        {
+            CancelRoundPlanting();
+            return;
+        }
+
+        if (roundBombPlanted)
+        {
+            UpdatePlantedRoundBomb();
+            return;
+        }
+
+        if (!IsInsideRoundPlantZone(player.CenterPosition))
+        {
+            CancelRoundPlanting();
+            timeText.text = "설치 구역으로 이동하세요.";
+            return;
+        }
+
+        Physics.SyncTransforms();
+
+        Keyboard keyboard = Keyboard.current;
+
+        if (keyboard == null || !keyboard.fKey.isPressed)
+        {
+            CancelRoundPlanting();
+
+            bool canPlant = TryFindRoundPlantPosition(out _);
+
+            timeText.text = canPlant
+                ? "F키를 길게 눌러 폭탄 설치"
+                : "앞쪽에 설치할 공간이 없습니다.";
+
+            return;
+        }
+
+        if (!roundIsPlanting)
+        {
+            if (!TryFindRoundPlantPosition(out roundPlantPosition))
+            {
+                timeText.text = "앞쪽에 설치할 공간이 없습니다.";
+                return;
+            }
+
+            // 설치를 시작한 위치와 방향을 고정한다.
+            // 설치 중 시점을 돌려도 폭탄 위치는 바뀌지 않는다.
+            roundPlantPlayerPosition = player.transform.position;
+            roundPlantRotation = Quaternion.Euler(
+                0f,
+                player.transform.eulerAngles.y,
+                0f
+            );
+
+            roundPlantElapsed = 0f;
+            roundIsPlanting = true;
+
+            playerShooting.CancelReload();
+        }
+
+        // 외부 이동 처리나 적의 접근으로 설치 조건이 달라지면 취소한다.
+        bool playerMoved =
+            (player.transform.position - roundPlantPlayerPosition)
+            .sqrMagnitude > 0.01f;
+
+        if (playerMoved ||
+            !IsRoundPlantPositionClear(roundPlantPosition))
+        {
+            CancelRoundPlanting();
+            timeText.text = "설치가 취소되었습니다.";
+            return;
+        }
+
+        roundPlantElapsed += Time.deltaTime;
+
+        float duration = Mathf.Max(0.1f, roundPlantDuration);
+        float progress = Mathf.Clamp01(roundPlantElapsed / duration);
+
+        timeText.text =
+            "폭탄 설치 중 " +
+            Mathf.FloorToInt(progress * 100f) +
+            "%";
+
+        if (roundPlantElapsed < duration)
+            return;
+
+        roundObjectiveInstance = Instantiate(
+            roundObjectivePrefab,
+            roundPlantPosition,
+            roundPlantRotation
+        );
+
+        roundObjectiveInstance.SetActive(true);
+
+        roundBombPlanted = true;
+        roundBombRemaining = Mathf.Max(1f, roundActivationDuration);
+
+        roundRetakeRemaining = Mathf.Max(0f, roundRetakeDelay);
+        ResetRoundDefuse();
+
+        CancelRoundPlanting();
+
+        timeText.text =
+            "설치 완료! 작동까지 " +
+            roundBombRemaining.ToString("F1") +
+            "초";
+    }
+
+    private void UpdatePlantedRoundBomb()
+    {
+        roundBombRemaining = Mathf.Max(
+            0f,
+            roundBombRemaining - Time.deltaTime
+        );
+
+        // 같은 프레임에 두 시간이 모두 끝나면 폭탄 작동을 먼저 처리한다.
+        if (roundBombRemaining <= 0f)
+        {
+            FinishRound(true, "폭탄이 작동했습니다.");
+            return;
+        }
+
+        roundRetakeRemaining = Mathf.Max(
+            0f,
+            roundRetakeRemaining - Time.deltaTime
+        );
+
+        string message =
+            "폭탄 작동까지 " +
+            roundBombRemaining.ToString("F1") +
+            "초";
+
+        if (roundRetakeRemaining > 0f)
+        {
+            timeText.text =
+                message + "\n적 접근 시작까지 " +
+                roundRetakeRemaining.ToString("F1") +
+                "초";
+
+            return;
+        }
+
+        if (roundDefusingEnemy != null)
+        {
+            bool canContinue =
+                roundDefusingEnemy.CanDefuseRoundObjective(
+                    RoundObjectiveTransform,
+                    RoundDefuseDistance
+                );
+
+            if (!canContinue)
+            {
+                ResetRoundDefuse();
+            }
+            else
+            {
+                roundDefuseElapsed += Time.deltaTime;
+
+                float duration = Mathf.Max(0.1f, roundDefuseDuration);
+
+                if (roundDefuseElapsed >= duration)
+                {
+                    FinishRound(false, "적이 폭탄을 해체했습니다.");
+                    return;
+                }
+            }
+        }
+
+        if (roundDefusingEnemy != null)
+        {
+            float remaining = Mathf.Max(
+                0f,
+                roundDefuseDuration - roundDefuseElapsed
+            );
+
+            message +=
+                "\n해체 중! " +
+                remaining.ToString("F1") +
+                "초 남음";
+        }
+        else
+        {
+            message += "\n폭탄을 방어하세요.";
+        }
+
+        timeText.text = message;
+    }
+
+    public bool TryStartRoundDefuse(RoundEnemy enemy)
+    {
+        if (!IsRoundRetakeReady ||
+            !IsPlaying ||
+            !CanLook ||
+            enemy == null)
+        {
+            return false;
+        }
+
+        // 처음 배치한 적과 실행 중 생성한 증원 모두 해체할 수 있다.
+        bool isInitialEnemy =
+            roundEnemies != null &&
+            System.Array.IndexOf(roundEnemies, enemy) >= 0;
+
+        bool isReinforcement =
+            roundReinforcements.Contains(enemy);
+
+        if (!isInitialEnemy && !isReinforcement)
+        {
+            return false;
+        }
+
+        // 기존 담당이 죽거나 해체 위치를 벗어났다면 담당을 해제한다.
+        if (roundDefusingEnemy != null &&
+            !roundDefusingEnemy.CanDefuseRoundObjective(
+                RoundObjectiveTransform,
+                RoundDefuseDistance))
+        {
+            ResetRoundDefuse();
+        }
+
+        // 다른 적이 이미 해체 중이면 담당을 빼앗지 않는다.
+        if (roundDefusingEnemy != null &&
+            roundDefusingEnemy != enemy)
+        {
+            return false;
+        }
+
+        if (!enemy.CanDefuseRoundObjective(
+            RoundObjectiveTransform,
+            RoundDefuseDistance))
+        {
+            return false;
+        }
+
+        if (roundDefusingEnemy == null)
+        {
+            roundDefusingEnemy = enemy;
+            roundDefuseElapsed = 0f;
+        }
+
+        return true;
+    }
+
+    private void ResetRoundDefuse()
+    {
+        roundDefusingEnemy = null;
+        roundDefuseElapsed = 0f;
+    }
+
+    private void CancelRoundPlanting()
+    {
+        roundIsPlanting = false;
+        roundPlantElapsed = 0f;
+    }
+
+    private void ResetRoundBomb()
+    {
+        CancelRoundPlanting();
+        ResetRoundDefuse();
+        ClearRoundReinforcements();
+
+        roundRetakeRemaining = 0f;
+
+        roundBombPlanted = false;
+        roundBombRemaining = 0f;
+
+        if (roundObjectiveInstance != null)
+        {
+            roundObjectiveInstance.SetActive(false);
+            Destroy(roundObjectiveInstance);
+            roundObjectiveInstance = null;
+        }
     }
 
     public bool ApplyRoundPlayerDamage(float damage)
@@ -2097,6 +2974,11 @@ public class GameManager : MonoBehaviour
             return;
 
         hasEnded = true;
+
+        // 결과창이 열리면 진행 중이던 설치와 해체를 종료한다.
+        CancelRoundPlanting();
+        ResetRoundDefuse();
+
         lastRunCompleted = cleared;
         scoreStageCleared = false;
 
@@ -2129,7 +3011,7 @@ public class GameManager : MonoBehaviour
         }
 
         restartButton.SetActive(true);
-        restartButtonText.text = "다시 도전";
+        restartButtonText.text = "Retry";
 
         modeStatusText.text = "라운드 모드";
         timeText.text = cleared ? "성공!" : "실패";
@@ -2160,6 +3042,7 @@ public class GameManager : MonoBehaviour
             return;
 
         StopRoundEnemies();
+        ResetRoundBomb();
 
         if (defenseController != null)
             defenseController.EndRun();
@@ -2374,6 +3257,8 @@ public class GameManager : MonoBehaviour
 
     private void OnDestroy()
     {
+        ResetRoundBomb();
+
         Time.timeScale = 1f;
         AudioListener.pause = false;
 

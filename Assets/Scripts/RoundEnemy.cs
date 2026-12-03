@@ -17,6 +17,9 @@ public class RoundEnemy : MonoBehaviour
     [Header("시야 위치 - 이후 전투에서 사용")]
     [SerializeField] private Transform eyePoint;
 
+    [Header("사격 효과")]
+    [SerializeField] private RoundEnemyShotFeedback shotFeedback;
+
     [Header("플레이어 탐지")]
     [SerializeField, Min(1f)]
     private float detectionDistance = 25f;
@@ -64,6 +67,11 @@ public class RoundEnemy : MonoBehaviour
     public bool IsAlive =>
         initialized && !isDead && currentHealth > 0f;
 
+    public bool IsDefusingRoundBomb =>
+        IsAlive &&
+        gameManager != null &&
+        gameManager.RoundDefusingEnemy == this;
+
     [Header("시야 확인 - 실행 중 마지막 검사 결과")]
     [SerializeField] private string detectionStatus = "아직 검사하지 않음";
     [SerializeField] private string sightHitObject = "";
@@ -93,6 +101,12 @@ public class RoundEnemy : MonoBehaviour
     private NavMeshAgent agent;
     private NavMeshPath patrolPath;
 
+    private float originalStoppingDistance;
+    private float retakeRepathRemaining;
+
+    [Header("폭탄 접근 상태 확인용")]
+    [SerializeField] private string retakeStatus = "";
+
     private int patrolDirection = 1;
     private bool initialized;
     private bool simulationEnabled;
@@ -111,7 +125,14 @@ public class RoundEnemy : MonoBehaviour
 
     private void Awake()
     {
+        if (shotFeedback == null)
+        {
+            shotFeedback =
+                GetComponentInChildren<RoundEnemyShotFeedback>(true);
+        }
+
         agent = GetComponent<NavMeshAgent>();
+        originalStoppingDistance = agent.stoppingDistance;
         patrolPath = new NavMeshPath();
 
         spawnParent = transform.parent;
@@ -204,11 +225,21 @@ public class RoundEnemy : MonoBehaviour
         agent.isStopped = true;
         agent.ResetPath();
 
+        // 이전 시도의 폭탄 접근 설정을 초기화한다.
+        agent.stoppingDistance = originalStoppingDistance;
+        retakeRepathRemaining = 0f;
+        retakeStatus = "";
+
         // 시작 위치로 돌아온 뒤 체력과 외형을 복구한다.
         currentHealth = MaxHealth;
         isDead = false;
 
         RestoreBody();
+
+        if (shotFeedback != null)
+        {
+            shotFeedback.ResetFeedback();
+        }
 
         patrolIndex = 0;
         patrolDirection = 1;
@@ -249,6 +280,11 @@ public class RoundEnemy : MonoBehaviour
 
     public void EndRun()
     {
+        if (shotFeedback != null)
+        {
+            shotFeedback.ResetFeedback();
+        }
+
         initialized = false;
         simulationEnabled = false;
 
@@ -299,6 +335,16 @@ public class RoundEnemy : MonoBehaviour
             attackCooldown - Time.deltaTime
         );
 
+        // 폭탄 근처에서는 한 명이 해체를 우선한다.
+        // 해체 담당은 아래의 플레이어 공격 코드를 실행하지 않는다.
+        if (gameManager.IsRoundRetakeReady &&
+            role != RoundEnemyRole.RoofGuard &&
+            gameManager.TryStartRoundDefuse(this))
+        {
+            HoldRoundDefuse();
+            return;
+        }
+
         // 플레이어가 보이면 이동보다 전투를 먼저 처리한다.
         if (CanSeePlayer(out Vector3 targetPosition))
         {
@@ -309,6 +355,15 @@ public class RoundEnemy : MonoBehaviour
         // 플레이어를 놓치면 다음 발견 시 다시 조준해야 한다.
         engaging = false;
         aimElapsed = 0f;
+
+        // 플레이어가 보이지 않으면 지상 적은 폭탄으로 접근한다.
+        // 옥상 적은 기존 경계 행동을 유지한다.
+        if (gameManager.IsRoundRetakeReady &&
+            role != RoundEnemyRole.RoofGuard)
+        {
+            UpdateRoundRetakeMovement();
+            return;
+        }
 
         if (role != RoundEnemyRole.Patrol)
         {
@@ -530,7 +585,6 @@ public class RoundEnemy : MonoBehaviour
                 aimTurnSpeed * Time.deltaTime
             );
 
-            // 아직 플레이어 방향으로 충분히 돌아서지 않았다면 기다린다.
             if (Quaternion.Angle(
                 transform.rotation,
                 targetRotation) > 5f)
@@ -545,11 +599,322 @@ public class RoundEnemy : MonoBehaviour
         if (aimElapsed < aimDuration || attackCooldown > 0f)
             return;
 
+        // 눈으로 보이더라도 총구 앞이 벽에 막혔으면 발사하지 않는다.
+        if (!TryGetShotHitPosition(
+            targetPosition,
+            out Vector3 hitPosition))
+        {
+            aimElapsed = 0f;
+            return;
+        }
+
         attackCooldown = Mathf.Max(0.1f, attackInterval);
 
-        // 현재 프레임에도 시야가 확보된 경우에만 여기까지 도달한다.
-        // 사망 처리 중 EndRun이 호출될 수 있으므로 이후에는 상태를 수정하지 않는다.
+        if (shotFeedback != null)
+        {
+            shotFeedback.PlayShot(hitPosition);
+        }
+
+        // 피해로 라운드가 끝나면서 EndRun이 호출될 수 있으므로
+        // 피해 적용 이후에는 공격 상태를 수정하지 않는다.
         gameManager.ApplyRoundPlayerDamage(attackDamage);
+    }
+
+    private bool TryGetShotHitPosition(
+    Vector3 targetPosition,
+    out Vector3 hitPosition)
+    {
+        hitPosition = targetPosition;
+
+        if (gameManager == null || gameManager.Player == null)
+            return false;
+
+        Vector3 origin = shotFeedback != null
+            ? shotFeedback.ShotOrigin
+            : eyePoint.position;
+
+        Vector3 direction = targetPosition - origin;
+        float distance = direction.magnitude;
+
+        if (distance <= 0.001f)
+            return false;
+
+        Physics.SyncTransforms();
+
+        RaycastHit[] hits = Physics.RaycastAll(
+            origin,
+            direction / distance,
+            distance + 0.05f,
+            Physics.DefaultRaycastLayers,
+            QueryTriggerInteraction.Ignore
+        );
+
+        Collider nearestCollider = null;
+        float nearestDistance = float.PositiveInfinity;
+
+        foreach (RaycastHit hit in hits)
+        {
+            // 자신의 몸은 사격을 가로막지 않는다.
+            if (hit.collider.transform.IsChildOf(transform))
+                continue;
+
+            if (hit.distance >= nearestDistance)
+                continue;
+
+            nearestDistance = hit.distance;
+            nearestCollider = hit.collider;
+            hitPosition = hit.point;
+        }
+
+        if (nearestCollider == null)
+            return false;
+
+        Transform playerTransform = gameManager.Player.transform;
+
+        // 총구에서 가장 먼저 맞는 대상이 플레이어일 때만 공격한다.
+        return nearestCollider.transform.IsChildOf(playerTransform);
+    }
+
+    private bool TryGetRoundObjectiveNavPosition(out Vector3 position)
+    {
+        position = Vector3.zero;
+
+        if (!AgentReady || gameManager == null)
+            return false;
+
+        Transform objective = gameManager.RoundObjectiveTransform;
+
+        if (objective == null)
+            return false;
+
+        NavMeshQueryFilter filter = new NavMeshQueryFilter
+        {
+            agentTypeID = agent.agentTypeID,
+            areaMask = agent.areaMask
+        };
+
+        if (!NavMesh.SamplePosition(
+            objective.position,
+            out NavMeshHit hit,
+            0.6f,
+            filter))
+        {
+            return false;
+        }
+
+        // 다른 높이의 NavMesh를 목적지로 선택하지 않는다.
+        if (Mathf.Abs(hit.position.y - objective.position.y) > 0.3f)
+            return false;
+
+        position = hit.position;
+        return true;
+    }
+
+    public bool CanDefuseRoundObjective(
+        Transform objective,
+        float allowedDistance)
+    {
+        if (!IsAlive ||
+            !isActiveAndEnabled ||
+            !AgentReady ||
+            gameManager == null ||
+            !gameManager.IsRoundRetakeReady ||
+            role == RoundEnemyRole.RoofGuard ||
+            objective == null ||
+            objective != gameManager.RoundObjectiveTransform)
+        {
+            return false;
+        }
+
+        Vector3 difference =
+            objective.position - transform.position;
+
+        if (Mathf.Abs(difference.y) > 0.6f)
+            return false;
+
+        difference.y = 0f;
+
+        float distance = Mathf.Max(0.5f, allowedDistance);
+
+        if (difference.sqrMagnitude > distance * distance)
+            return false;
+
+        if (!TryGetRoundObjectiveNavPosition(out Vector3 navPosition))
+            return false;
+
+        NavMeshQueryFilter filter = new NavMeshQueryFilter
+        {
+            agentTypeID = agent.agentTypeID,
+            areaMask = agent.areaMask
+        };
+
+        // 가까워도 NavMesh 경계를 사이에 두고 있으면 해체하지 않는다.
+        if (NavMesh.Raycast(
+            agent.nextPosition,
+            navPosition,
+            out _,
+            filter))
+        {
+            return false;
+        }
+
+        // 실제 벽이나 엄폐물을 사이에 둔 해체도 막는다.
+        Vector3 start = transform.position + Vector3.up * 0.3f;
+        Vector3 end = objective.position + Vector3.up * 0.3f;
+
+        Vector3 direction = end - start;
+        float rayDistance = direction.magnitude;
+
+        if (rayDistance <= 0.001f)
+            return true;
+
+        Physics.SyncTransforms();
+
+        RaycastHit[] hits = Physics.RaycastAll(
+            start,
+            direction / rayDistance,
+            rayDistance,
+            Physics.AllLayers,
+            QueryTriggerInteraction.Ignore
+        );
+
+        foreach (RaycastHit hit in hits)
+        {
+            Transform hitTransform = hit.collider.transform;
+
+            // 캐릭터와 폭탄 자체는 벽으로 취급하지 않는다.
+            if (hit.collider.GetComponentInParent<RoundEnemy>() != null)
+                continue;
+
+            if (gameManager.Player != null &&
+                hitTransform.IsChildOf(gameManager.Player.transform))
+            {
+                continue;
+            }
+
+            if (hitTransform.IsChildOf(objective))
+                continue;
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private void HoldRoundDefuse()
+    {
+        agent.isStopped = true;
+        agent.updateRotation = false;
+
+        engaging = false;
+        aimElapsed = 0f;
+
+        retakeStatus = "폭탄 해체 중";
+
+        Transform objective = gameManager.RoundObjectiveTransform;
+
+        if (objective == null)
+            return;
+
+        Vector3 direction = objective.position - transform.position;
+        direction.y = 0f;
+
+        if (direction.sqrMagnitude <= 0.0001f)
+            return;
+
+        Quaternion targetRotation = Quaternion.LookRotation(
+            direction.normalized,
+            Vector3.up
+        );
+
+        transform.rotation = Quaternion.RotateTowards(
+            transform.rotation,
+            targetRotation,
+            aimTurnSpeed * Time.deltaTime
+        );
+    }
+
+    private void UpdateRoundRetakeMovement()
+    {
+        // 순찰 지점에서 기다리던 상태를 해제한다.
+        waiting = false;
+        waitRemaining = 0f;
+
+        Transform objective = gameManager.RoundObjectiveTransform;
+
+        if (objective == null)
+        {
+            agent.isStopped = true;
+            retakeStatus = "폭탄 없음";
+            return;
+        }
+
+        // 다른 적이 해체 중이라면 근처에서 대기한다.
+        // 플레이어가 보이면 Update의 공격 분기가 먼저 실행된다.
+        if (CanDefuseRoundObjective(
+            objective,
+            gameManager.RoundDefuseDistance))
+        {
+            agent.isStopped = true;
+            agent.updateRotation = false;
+            retakeStatus = "폭탄 주변 경계";
+            return;
+        }
+
+        agent.updateRotation = true;
+
+        // 해체 거리보다 멀리서 멈추지 않도록 접근 거리를 조절한다.
+        agent.stoppingDistance = Mathf.Min(
+            originalStoppingDistance,
+            gameManager.RoundDefuseDistance * 0.5f
+        );
+
+        retakeRepathRemaining = Mathf.Max(
+            0f,
+            retakeRepathRemaining - Time.deltaTime
+        );
+
+        if (retakeRepathRemaining > 0f)
+        {
+            agent.isStopped = !agent.hasPath;
+            return;
+        }
+
+        // 매 프레임 경로를 계산하지 않고 1초 간격으로 갱신한다.
+        retakeRepathRemaining = 1f;
+
+        if (!TryGetRoundObjectiveNavPosition(out Vector3 destination))
+        {
+            agent.isStopped = true;
+            agent.ResetPath();
+            retakeStatus = "폭탄 주변 NavMesh 없음";
+            return;
+        }
+
+        bool foundPath = agent.CalculatePath(
+            destination,
+            patrolPath
+        );
+
+        if (!foundPath ||
+            patrolPath.status != NavMeshPathStatus.PathComplete)
+        {
+            agent.isStopped = true;
+            agent.ResetPath();
+            retakeStatus = "폭탄까지 연결된 경로 없음";
+            return;
+        }
+
+        if (!agent.SetPath(patrolPath))
+        {
+            agent.isStopped = true;
+            agent.ResetPath();
+            retakeStatus = "폭탄 이동 경로 적용 실패";
+            return;
+        }
+
+        retakeStatus = "폭탄으로 이동 중";
+        agent.isStopped = false;
     }
 
     private void MoveToCurrentPoint()

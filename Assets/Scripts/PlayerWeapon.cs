@@ -13,6 +13,11 @@ public class PlayerWeapon : MonoBehaviour
 
     private GameObject currentModel;
 
+    private PlayerShotFeedback currentShotFeedback;
+
+    private Renderer[] currentModelRenderers;
+    private bool[] originalRendererStates;
+
     // 반동이 없을 때의 WeaponHolder 자세
     private Vector3 restPosition;
     private Quaternion restRotation;
@@ -132,6 +137,30 @@ public class PlayerWeapon : MonoBehaviour
             * restRotation;
     }
 
+    public void BeginShotEffects()
+    {
+        if (currentShotFeedback != null)
+        {
+            currentShotFeedback.BeginShot();
+        }
+    }
+
+    public void ShowShotTracer(Vector3 endPosition)
+    {
+        if (currentShotFeedback != null)
+        {
+            currentShotFeedback.ShowTracer(endPosition);
+        }
+    }
+
+    public void ResetShotEffects()
+    {
+        if (currentShotFeedback != null)
+        {
+            currentShotFeedback.ResetEffects();
+        }
+    }
+
     public void PlayRecoil()
     {
         if (!hasRestPose ||
@@ -212,6 +241,11 @@ public class PlayerWeapon : MonoBehaviour
 
         PrepareModel(currentModel);
 
+        currentShotFeedback =
+            currentModel.GetComponentInChildren<PlayerShotFeedback>(true);
+
+        CacheModelRenderers();
+
         EquippedWeapon = weapon;
 
         PlayerPrefs.SetString(EquippedWeaponKey, weapon.WeaponId);
@@ -242,19 +276,76 @@ public class PlayerWeapon : MonoBehaviour
         }
     }
 
+    private void CacheModelRenderers()
+    {
+        if (currentModel == null)
+        {
+            currentModelRenderers = null;
+            originalRendererStates = null;
+            return;
+        }
+
+        currentModelRenderers =
+            currentModel.GetComponentsInChildren<Renderer>(true);
+
+        originalRendererStates =
+            new bool[currentModelRenderers.Length];
+
+        for (int i = 0; i < currentModelRenderers.Length; i++)
+        {
+            originalRendererStates[i] =
+                currentModelRenderers[i].enabled;
+        }
+    }
+
     public void SetModelVisible(bool visible)
     {
         if (currentModel == null)
             return;
 
-        if (currentModel.activeSelf != visible)
+        // 사격 효과가 계속 실행되도록 오브젝트 자체는 켜둔다.
+        if (!currentModel.activeSelf)
         {
-            currentModel.SetActive(visible);
+            currentModel.SetActive(true);
+        }
+
+        if (currentModelRenderers == null ||
+            originalRendererStates == null)
+        {
+            CacheModelRenderers();
+        }
+
+        if (currentModelRenderers == null)
+            return;
+
+        for (int i = 0; i < currentModelRenderers.Length; i++)
+        {
+            Renderer modelRenderer = currentModelRenderers[i];
+
+            if (modelRenderer == null)
+                continue;
+
+            // 섬광과 궤적은 PlayerShotFeedback에서 표시 시간을 관리한다.
+            if (currentShotFeedback != null &&
+                currentShotFeedback.IsEffectRenderer(modelRenderer))
+            {
+                continue;
+            }
+
+            // 원래 꺼져 있던 Renderer는 조준 해제 후에도 꺼둔다.
+            bool shouldShow =
+                visible && originalRendererStates[i];
+
+            if (modelRenderer.enabled != shouldShow)
+            {
+                modelRenderer.enabled = shouldShow;
+            }
         }
     }
 
     private void OnDisable()
     {
+        ResetShotEffects();
         ResetRecoil();
     }
 }

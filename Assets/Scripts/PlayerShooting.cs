@@ -110,6 +110,13 @@ public class PlayerShooting : MonoBehaviour
         if (currentWeapon == null || shootingCamera == null)
             return;
 
+        // 설치 중에는 사격과 재장전 입력을 처리하지 않는다.
+        if (gameManager.IsRoundPlanting)
+        {
+            CancelReload();
+            return;
+        }
+
         // 일시정지 중에는 위에서 반환하므로 재장전 시간도 멈춘다.
         UpdateReload();
 
@@ -266,6 +273,11 @@ public class PlayerShooting : MonoBehaviour
 
         Physics.SyncTransforms();
 
+        if (playerWeapon != null)
+        {
+            playerWeapon.BeginShotEffects();
+        }
+
         if (isRound)
         {
             ShootRound(weapon);
@@ -286,12 +298,22 @@ public class PlayerShooting : MonoBehaviour
 
         ShootingTarget target = null;
 
-        if (Physics.Raycast(
+        bool hasHit = Physics.Raycast(
             ray,
             out RaycastHit hit,
             weapon.ShootingDistance,
             Physics.DefaultRaycastLayers,
-            QueryTriggerInteraction.Ignore))
+            QueryTriggerInteraction.Ignore
+        );
+
+        ShowShotTracer(
+            ray,
+            hasHit,
+            hit,
+            weapon.ShootingDistance
+        );
+
+        if (hasHit)
         {
             target = hit.collider.GetComponentInParent<ShootingTarget>();
         }
@@ -366,13 +388,22 @@ public class PlayerShooting : MonoBehaviour
                 direction
             );
 
-            // 가장 먼저 맞은 물체만 처리하므로 벽을 관통하지 않는다.
-            if (!Physics.Raycast(
+            bool hasHit = Physics.Raycast(
                 pelletRay,
                 out RaycastHit hit,
                 weapon.ShootingDistance,
                 Physics.DefaultRaycastLayers,
-                QueryTriggerInteraction.Ignore))
+                QueryTriggerInteraction.Ignore
+            );
+
+            ShowShotTracer(
+                pelletRay,
+                hasHit,
+                hit,
+                weapon.ShootingDistance
+            );
+
+            if (!hasHit)
             {
                 continue;
             }
@@ -467,12 +498,22 @@ public class PlayerShooting : MonoBehaviour
                 direction
             );
 
-            if (!Physics.Raycast(
+            bool hasHit = Physics.Raycast(
                 pelletRay,
                 out RaycastHit hit,
                 weapon.ShootingDistance,
                 Physics.DefaultRaycastLayers,
-                QueryTriggerInteraction.Ignore))
+                QueryTriggerInteraction.Ignore
+            );
+
+            ShowShotTracer(
+                pelletRay,
+                hasHit,
+                hit,
+                weapon.ShootingDistance
+            );
+
+            if (!hasHit)
             {
                 continue;
             }
@@ -570,6 +611,22 @@ public class PlayerShooting : MonoBehaviour
         }
     }
 
+    private void ShowShotTracer(
+    Ray ray,
+    bool hasHit,
+    RaycastHit hit,
+    float shootingDistance)
+    {
+        if (playerWeapon == null)
+            return;
+
+        Vector3 endPosition = hasHit
+            ? hit.point
+            : ray.GetPoint(Mathf.Max(0f, shootingDistance));
+
+        playerWeapon.ShowShotTracer(endPosition);
+    }
+
     private void PlaySound(AudioClip clip)
     {
         if (audioSource != null && clip != null)
@@ -585,6 +642,7 @@ public class PlayerShooting : MonoBehaviour
 
         if (playerWeapon != null)
         {
+            playerWeapon.ResetShotEffects();
             playerWeapon.ResetRecoil();
         }
 
