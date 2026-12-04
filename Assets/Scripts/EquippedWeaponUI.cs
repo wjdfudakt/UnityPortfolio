@@ -35,7 +35,7 @@ public class EquippedWeaponUI : MonoBehaviour
         HubPlayerController currentPlayer =
             gameManager != null ? gameManager.Player : null;
 
-        // 게임 시작이나 재시작으로 플레이어가 바뀌면 다시 연결한다.
+        // 플레이어가 생성되거나 교체되면 다시 연결한다.
         if (currentPlayer != boundPlayer)
         {
             boundPlayer = currentPlayer;
@@ -49,12 +49,20 @@ public class EquippedWeaponUI : MonoBehaviour
             ? playerWeapon.EquippedWeapon
             : null;
 
-        // 플레이어 생성 및 초기 장착 전에는 문구를 비운다.
-        string nextText = weapon != null
-            ? "현재 장착: " + weapon.DisplayName
-            : "";
+        string nextText = "";
 
-        // 실제 표시 내용이 바뀌었을 때만 갱신한다.
+        if (weapon != null)
+        {
+            nextText = "현재 장착: " + weapon.DisplayName;
+
+            // 실제로 무기를 교체할 수 있을 때만 안내한다.
+            if (gameManager != null &&
+                gameManager.CanChangeWeapon)
+            {
+                nextText += "\nB를 눌러 교체";
+            }
+        }
+
         if (equippedText.text != nextText)
         {
             equippedText.text = nextText;

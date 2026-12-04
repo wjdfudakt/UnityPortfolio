@@ -4035,7 +4035,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "\uD604\uC7AC \uC7A5\uCC29: \uAD8C\uCD1D"
+  m_text: "\uD604\uC7AC \uC7A5\uCC29: \uAD8C\uCD1D\n"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 90a950f05a29bb74ab6596e97bdd6152, type: 2}
   m_sharedMaterial: {fileID: -5192093207690370777, guid: 90a950f05a29bb74ab6596e97bdd6152, type: 2}

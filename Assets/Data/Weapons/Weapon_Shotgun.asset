@@ -27,7 +27,7 @@ MonoBehaviour:
   magazineSize: 8
   reloadDuration: 2.5
   pelletsPerShot: 8
-  spreadAngle: 4
+  spreadAngle: 3
   recoilDistance: 0.1
   recoilAngle: 12
   recoilKickSpeed: 30
