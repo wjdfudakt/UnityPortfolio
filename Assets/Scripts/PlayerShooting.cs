@@ -31,6 +31,12 @@ public class PlayerShooting : MonoBehaviour
     public bool IsReloading => isReloading;
     public float ReloadRemaining => reloadRemaining;
 
+    // 타임어택에서만 탄약 소모와 재장전을 생략한다.
+    // 일시정지 여부와 관계없이 선택된 모드의 탄약 규칙을 유지한다.
+    public bool HasInfiniteAmmo =>
+        gameManager != null &&
+        gameManager.IsTimeAttack;
+
     public int MagazineSize =>
         currentWeapon != null
             ? Mathf.Max(1, currentWeapon.MagazineSize)
@@ -99,6 +105,12 @@ public class PlayerShooting : MonoBehaviour
         // 허브에서도 총기 장착 상태를 반영한다.
         SyncEquippedWeapon();
 
+        // 모드 전환 시 남아 있는 재장전 상태도 정리한다.
+        if (HasInfiniteAmmo)
+        {
+            CancelReload();
+        }
+
         if (gameManager == null ||
             !gameManager.IsPlaying ||
             !gameManager.CanLook ||
@@ -117,16 +129,21 @@ public class PlayerShooting : MonoBehaviour
             return;
         }
 
-        // 일시정지 중에는 위에서 반환하므로 재장전 시간도 멈춘다.
-        UpdateReload();
-
-        Keyboard keyboard = Keyboard.current;
-
-        if (keyboard != null && keyboard.rKey.wasPressedThisFrame)
+        // 타임어택에서는 재장전 시간과 R키 입력을 처리하지 않는다.
+        if (!HasInfiniteAmmo)
         {
-            // 재장전을 시작한 프레임에는 사격하지 않는다.
-            if (TryStartReload())
-                return;
+            // 일시정지 중에는 위에서 반환하므로 재장전 시간도 멈춘다.
+            UpdateReload();
+
+            Keyboard keyboard = Keyboard.current;
+
+            if (keyboard != null &&
+                keyboard.rKey.wasPressedThisFrame)
+            {
+                // 재장전을 시작한 프레임에는 사격하지 않는다.
+                if (TryStartReload())
+                    return;
+            }
         }
 
         if (isReloading)
@@ -153,9 +170,13 @@ public class PlayerShooting : MonoBehaviour
             ? mouse.leftButton.isPressed
             : mouse.leftButton.wasPressedThisFrame;
 
+        // 타임어택에서는 남은 탄약 수로 사격을 제한하지 않는다.
+        bool outOfAmmo =
+            !HasInfiniteAmmo && currentAmmo <= 0;
+
         if (!wantsToShoot ||
             Time.time < nextShotTime ||
-            currentAmmo <= 0)
+            outOfAmmo)
         {
             return;
         }
@@ -166,8 +187,11 @@ public class PlayerShooting : MonoBehaviour
         nextShotTime =
             Time.time + Mathf.Max(0.01f, currentWeapon.FireInterval);
 
-        // 명중으로 라운드가 끝날 수 있으므로 먼저 탄약과 반동을 처리한다.
-        currentAmmo--;
+        // 명중으로 모드가 끝날 수 있으므로 탄약과 반동을 먼저 처리한다.
+        if (!HasInfiniteAmmo)
+        {
+            currentAmmo--;
+        }
 
         if (playerWeapon != null)
         {
@@ -190,7 +214,9 @@ public class PlayerShooting : MonoBehaviour
 
     private bool TryStartReload()
     {
-        if (currentWeapon == null ||
+        // 다른 경로에서 호출되더라도 타임어택 재장전은 차단한다.
+        if (HasInfiniteAmmo ||
+            currentWeapon == null ||
             isReloading ||
             currentAmmo >= MagazineSize)
         {
@@ -241,7 +267,8 @@ public class PlayerShooting : MonoBehaviour
         SyncEquippedWeapon();
         ResetFeedback();
 
-        // 모드 시작, 다음 라운드, 재도전 시 호출한다.
+        // 모드 시작, 다음 단계, 재도전 시 정상 탄창 수로 초기화한다.
+        // 타임어택에서는 이 값을 소모하지 않는다.
         currentAmmo = MagazineSize;
     }
 
@@ -251,13 +278,12 @@ public class PlayerShooting : MonoBehaviour
         bool isDefense = gameManager.IsDefense;
         bool isRound = gameManager.IsRoundSession;
 
-        // 방어 모드도 방아쇠를 당긴 횟수는 한 번씩 기록한다.
+        // 방아쇠를 당긴 횟수는 한 번씩 기록한다.
         if (!isMemory)
         {
             shootingStats.RegisterShot();
         }
 
-        // 기존 사격장 도전과제에는 방어 모드 사격을 포함하지 않는다.
         // 기존 사격장 도전과제에는 방어·라운드 모드 사격을 포함하지 않는다.
         if (!isDefense &&
             !isRound &&
@@ -284,7 +310,6 @@ public class PlayerShooting : MonoBehaviour
             return;
         }
 
-        // 방어 모드는 적 체력과 산탄 판정을 별도로 처리한다.
         if (isDefense)
         {
             ShootDefense(weapon);
@@ -404,9 +429,7 @@ public class PlayerShooting : MonoBehaviour
             );
 
             if (!hasHit)
-            {
                 continue;
-            }
 
             RoundEnemy enemy =
                 hit.collider.GetComponentInParent<RoundEnemy>();
@@ -442,7 +465,7 @@ public class PlayerShooting : MonoBehaviour
             }
         }
 
-        // 산탄 여러 개가 맞더라도 효과는 발사 한 번당 한 번만 재생한다.
+        // 산탄 여러 개가 맞아도 효과는 발사 한 번당 한 번만 재생한다.
         if (hitAnyEnemy)
         {
             PlaySound(hitClip);
@@ -478,9 +501,7 @@ public class PlayerShooting : MonoBehaviour
         Dictionary<DefenseEnemy, float> damageByEnemy =
             new Dictionary<DefenseEnemy, float>();
 
-        // 모든 산탄의 충돌 대상을 먼저 조사한다.
-        // 조사 중 적을 제거하면 뒤에 있는 적까지 맞을 수 있으므로,
-        // 피해 적용은 이 반복문이 끝난 뒤에 한다.
+        // 모든 산탄의 충돌 대상을 먼저 조사한 뒤 피해를 적용한다.
         for (int i = 0; i < pelletCount; i++)
         {
             Vector2 offset = spread > 0f
@@ -514,9 +535,7 @@ public class PlayerShooting : MonoBehaviour
             );
 
             if (!hasHit)
-            {
                 continue;
-            }
 
             DefenseEnemy enemy =
                 hit.collider.GetComponentInParent<DefenseEnemy>();
@@ -543,9 +562,7 @@ public class PlayerShooting : MonoBehaviour
 
         bool hitAnyEnemy = false;
 
-        // 같은 적에게 맞은 산탄 피해를 합산해서 적용한다.
-        foreach (KeyValuePair<DefenseEnemy, float> entry
-                 in damageByEnemy)
+        foreach (KeyValuePair<DefenseEnemy, float> entry in damageByEnemy)
         {
             if (defense.ApplyDamage(entry.Key, entry.Value))
             {
@@ -553,7 +570,6 @@ public class PlayerShooting : MonoBehaviour
             }
         }
 
-        // 산탄 여러 개가 맞아도 명중 효과는 사격 한 번당 한 번만 표시한다.
         if (hitAnyEnemy)
         {
             PlaySound(hitClip);
@@ -583,7 +599,7 @@ public class PlayerShooting : MonoBehaviour
         if (!hitMemoryTarget)
         {
             // 빈 공간이나 벽을 맞혀도 순서 진행은 유지한다.
-            // 실제 발사는 했으므로 탄약은 소모된다.
+            // 기억력 모드에서는 실제 발사에 따라 탄약을 소모한다.
             gameManager.SubmitMemoryShot(null);
             return;
         }
@@ -612,10 +628,10 @@ public class PlayerShooting : MonoBehaviour
     }
 
     private void ShowShotTracer(
-    Ray ray,
-    bool hasHit,
-    RaycastHit hit,
-    float shootingDistance)
+        Ray ray,
+        bool hasHit,
+        RaycastHit hit,
+        float shootingDistance)
     {
         if (playerWeapon == null)
             return;

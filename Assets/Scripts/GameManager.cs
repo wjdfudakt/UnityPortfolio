@@ -993,7 +993,7 @@ public class GameManager : MonoBehaviour
             if (isPaused)
                 ResumeGame();
             else
-                PauseGame();
+                PauseGameWithReason("ESC_INPUT");
         }
 
         if (keyboard != null &&
@@ -2050,6 +2050,12 @@ public class GameManager : MonoBehaviour
 
     public void PauseGame()
     {
+        PauseGameWithReason("EXTERNAL_OR_UI");
+    }
+
+    // 일시정지 이유를 기록한 뒤 기존 일시정지 처리를 실행한다.
+    private void PauseGameWithReason(string reason)
+    {
         if (!initialized ||
             isPaused ||
             IsAchievementsOpen ||
@@ -2057,6 +2063,32 @@ public class GameManager : MonoBehaviour
             (hasSession && hasEnded))
         {
             return;
+        }
+
+        bool escapePressed =
+            Keyboard.current != null &&
+            Keyboard.current.escapeKey.wasPressedThisFrame;
+
+        Debug.Log(
+            "[PauseTrace] PAUSE" +
+            " | reason=" + reason +
+            " | clock=" + System.DateTime.Now.ToString("HH:mm:ss") +
+            " | elapsed=" + Time.realtimeSinceStartup.ToString("F1") +
+            " | frame=" + Time.frameCount +
+            " | focused=" + Application.isFocused +
+            " | escapePressed=" + escapePressed +
+            " | hasSession=" + hasSession,
+            this
+        );
+
+        // 다른 스크립트나 UI에서 호출했다면 호출 경로도 남긴다.
+        if (reason == "EXTERNAL_OR_UI")
+        {
+            Debug.Log(
+                "[PauseTrace] CALL_STACK\n" +
+                System.Environment.StackTrace,
+                this
+            );
         }
 
         isPaused = true;
@@ -3246,12 +3278,25 @@ public class GameManager : MonoBehaviour
 
     private void OnApplicationFocus(bool focused)
     {
+        // 일시정지 UI를 열기 전에 활성 프로그램을 확인한다.
+        string foregroundProcess = GetForegroundProcessInfo();
+
+        Debug.Log(
+            "[PauseTrace] FOCUS" +
+            " | focused=" + focused +
+            " | clock=" + System.DateTime.Now.ToString("HH:mm:ss") +
+            " | elapsed=" + Time.realtimeSinceStartup.ToString("F1") +
+            " | frame=" + Time.frameCount +
+            " | foregroundProcess=" + foregroundProcess,
+            this
+        );
+
         if (!focused && initialized)
         {
             if (IsArmoryOpen)
                 CloseArmory();
 
-            PauseGame();
+            PauseGameWithReason("FOCUS_LOST");
         }
     }
 
@@ -3264,5 +3309,54 @@ public class GameManager : MonoBehaviour
 
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
+    }
+
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern System.IntPtr GetForegroundWindow();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(
+        System.IntPtr window,
+        out uint processId
+    );
+#endif
+
+    private string GetForegroundProcessInfo()
+    {
+#if UNITY_STANDALONE_WIN && !UNITY_EDITOR
+        try
+        {
+            System.IntPtr window = GetForegroundWindow();
+
+            if (window == System.IntPtr.Zero)
+                return "UNKNOWN_NO_WINDOW";
+
+            uint processId;
+
+            uint threadId = GetWindowThreadProcessId(
+                window,
+                out processId
+            );
+
+            if (threadId == 0 || processId == 0)
+                return "UNKNOWN_NO_PROCESS";
+
+            using (System.Diagnostics.Process process =
+                   System.Diagnostics.Process.GetProcessById(
+                       (int)processId))
+            {
+                return process.ProcessName +
+                       " | foregroundPid=" + processId;
+            }
+        }
+        catch (System.Exception exception)
+        {
+            return "LOOKUP_FAILED_" +
+                   exception.GetType().Name;
+        }
+#else
+        return "WINDOWS_BUILD_ONLY";
+#endif
     }
 }

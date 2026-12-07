@@ -13,9 +13,11 @@ public class AmmoUI : MonoBehaviour
 
     [Header("색상")]
     [SerializeField] private Color normalColor = Color.white;
+
     [SerializeField]
     private Color emptyColor =
         new Color(1f, 0.35f, 0.35f);
+
     [SerializeField]
     private Color reloadingColor =
         new Color(1f, 0.8f, 0.25f);
@@ -47,13 +49,33 @@ public class AmmoUI : MonoBehaviour
         if (!visible)
             return;
 
+        // 사격 코드와 같은 조건을 사용한다.
+        if (playerShooting.HasInfiniteAmmo)
+        {
+            if (ammoText != null)
+            {
+                ammoText.text = "∞";
+                ammoText.color = normalColor;
+            }
+
+            if (reloadText != null)
+            {
+                reloadText.text = "";
+                reloadText.color = normalColor;
+            }
+
+            return;
+        }
+
+        // 타임어택 외의 모드는 기존 탄창 정보를 표시한다.
         int current = playerShooting.CurrentAmmo;
         int capacity = playerShooting.MagazineSize;
 
         if (ammoText != null)
         {
             ammoText.text = $"{current} / {capacity}";
-            ammoText.color = current > 0 ? normalColor : emptyColor;
+            ammoText.color =
+                current > 0 ? normalColor : emptyColor;
         }
 
         if (reloadText == null)
