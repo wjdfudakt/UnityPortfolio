@@ -56,6 +56,9 @@ public class AchievementManager : MonoBehaviour
     private int attemptSuccessfulShots;
     private bool currentShotHasValidHit;
 
+    // 같은 시도에서 폭탄 설치를 중복 집계하지 않는다.
+    private bool roundPlantRecorded;
+
     private int reactionMeasurementCount;
     private double reactionTotalMilliseconds;
 
@@ -182,52 +185,52 @@ public class AchievementManager : MonoBehaviour
         Add(
             "common_all_modes",
             "만능 사수",
-            "모든 모드 1회 완료",
+            "다섯 가지 훈련 모드 각각 1회 완료", 
             AchievementCategory.Common,
             AchievementGrade.Silver,
             AchievementCondition.CompleteAllModes,
             5f
         );
 
-        // 라운드: 4개
+        // 점수: 4개
 
         Add(
             "round_clear_5",
             "준비 운동",
-            "5라운드 클리어",
-            AchievementCategory.Round,
+            "점수 모드 5단계 클리어",
+            AchievementCategory.Score,
             AchievementGrade.Bronze,
-            AchievementCondition.ClearRound,
+            AchievementCondition.ClearScoreStage,
             5f
         );
 
         Add(
             "round_clear_15",
             "한계 돌파",
-            "15라운드 클리어",
-            AchievementCategory.Round,
+            "점수 모드 15단계 클리어",
+            AchievementCategory.Score,
             AchievementGrade.Silver,
-            AchievementCondition.ClearRound,
+            AchievementCondition.ClearScoreStage,
             15f
         );
 
         Add(
             "round_clear_30",
             "끝없는 도전",
-            "30라운드 클리어",
-            AchievementCategory.Round,
+            "점수 모드 30단계 클리어",
+            AchievementCategory.Score,
             AchievementGrade.Platinum,
-            AchievementCondition.ClearRound,
+            AchievementCondition.ClearScoreStage,
             30f
         );
 
         Add(
             "round_clean_10",
             "신중한 사수",
-            "한 번 입장한 동안 금지 타겟 명중 없이 1~10라운드 클리어",
-            AchievementCategory.Round,
+            "한 번 입장한 동안 금지 타겟 명중 없이 점수 모드 1~10단계 클리어",
+            AchievementCategory.Score,
             AchievementGrade.Gold,
-            AchievementCondition.ClearRoundWithoutForbiddenHits,
+            AchievementCondition.ClearScoreStageWithoutForbiddenHits,
             10f
         );
 
@@ -362,6 +365,70 @@ public class AchievementManager : MonoBehaviour
             AchievementCondition.ClearMemoryRoundWithoutOrderErrors,
             10f
         );
+
+        // 설치 및 방어: 3개
+
+        Add(
+            "defense_first_kill",
+            "첫 방어선",
+            "거점 방어에서 적 1명 처치",
+            AchievementCategory.Defense,
+            AchievementGrade.Bronze,
+            AchievementCondition.DefenseTotalEnemyKills,
+            1f
+        );
+
+        Add(
+            "defense_win_1",
+            "거점 사수",
+            "거점 방어 1회 승리",
+            AchievementCategory.Defense,
+            AchievementGrade.Silver,
+            AchievementCondition.DefenseTotalWins,
+            1f
+        );
+
+        Add(
+            "defense_win_5",
+            "철벽 수비",
+            "거점 방어 누적 5회 승리",
+            AchievementCategory.Defense,
+            AchievementGrade.Gold,
+            AchievementCondition.DefenseTotalWins,
+            5f
+        );
+
+        // 폭탄 설치 라운드 모드: 3개
+
+        Add(
+            "mission_plant_1",
+            "작전 개시",
+            "라운드 모드에서 폭탄 설치 1회 완료",
+            AchievementCategory.Round,
+            AchievementGrade.Bronze,
+            AchievementCondition.RoundTotalBombPlants,
+            1f
+        );
+
+        Add(
+            "mission_kills_10",
+            "돌파구",
+            "라운드 모드에서 적 누적 10명 처치",
+            AchievementCategory.Round,
+            AchievementGrade.Silver,
+            AchievementCondition.RoundTotalEnemyKills,
+            10f
+        );
+
+        Add(
+            "mission_win_1",
+            "임무 완수",
+            "라운드 모드 1회 승리",
+            AchievementCategory.Round,
+            AchievementGrade.Gold,
+            AchievementCondition.RoundTotalWins,
+            1f
+        );
     }
 
     private void Add(
@@ -465,6 +532,7 @@ public class AchievementManager : MonoBehaviour
 
         attemptSuccessfulShots = 0;
         currentShotHasValidHit = false;
+        roundPlantRecorded = false;
 
         reactionMeasurementCount = 0;
         reactionTotalMilliseconds = 0d;
@@ -566,6 +634,72 @@ public class AchievementManager : MonoBehaviour
         }
     }
 
+    // 해당 조건의 도전과제 진행도를 1씩 누적한다.
+    // 기존 ProgressState를 사용하므로 SaveProgress/LoadProgress로 저장된다.
+    private void AddCombatProgress(AchievementCondition condition)
+    {
+        foreach (AchievementData data in achievements)
+        {
+            if (data.Condition != condition)
+                continue;
+
+            ProgressState state = progressById[data.Id];
+
+            if (state.unlocked)
+                continue;
+
+            float current = state.hasValue ? state.value : 0f;
+
+            UpdateProgress(data, current + 1f);
+        }
+    }
+
+    // 실제 적 처치가 확정된 위치에서만 호출한다.
+    public void RecordCombatEnemyKill()
+    {
+        if (!CanRecord())
+            return;
+
+        switch (sessionMode)
+        {
+            case GameMode.Defense:
+                AddCombatProgress(
+                    AchievementCondition.DefenseTotalEnemyKills
+                );
+                break;
+
+            case GameMode.Round:
+                AddCombatProgress(
+                    AchievementCondition.RoundTotalEnemyKills
+                );
+                break;
+
+            default:
+                return;
+        }
+
+        SaveProgress();
+    }
+
+    // 라운드 모드의 폭탄이 실제로 생성된 뒤 호출한다.
+    public void RecordRoundBombPlanted()
+    {
+        if (!CanRecord() ||
+            sessionMode != GameMode.Round ||
+            roundPlantRecorded)
+        {
+            return;
+        }
+
+        roundPlantRecorded = true;
+
+        AddCombatProgress(
+            AchievementCondition.RoundTotalBombPlants
+        );
+
+        SaveProgress();
+    }
+
     // --------------------------------------------------
     // 반응속도 및 트래킹 기록
     // --------------------------------------------------
@@ -631,6 +765,36 @@ public class AchievementManager : MonoBehaviour
         // 같은 결과가 두 번 집계되지 않도록 한다.
         attemptActive = false;
 
+        // 전투 모드는 훈련 모드의 점수·명중률 조건과 분리한다.
+        if (sessionMode == GameMode.Defense ||
+            sessionMode == GameMode.Round)
+        {
+            if (completed)
+            {
+                // "아무 모드나 1회 완료"는 전투 모드 승리도 인정한다.
+                ReportProgress(
+                    AchievementCondition.CompleteAnyMode,
+                    1f
+                );
+
+                if (sessionMode == GameMode.Defense)
+                {
+                    AddCombatProgress(
+                        AchievementCondition.DefenseTotalWins
+                    );
+                }
+                else
+                {
+                    AddCombatProgress(
+                        AchievementCondition.RoundTotalWins
+                    );
+                }
+            }
+
+            SaveProgress();
+            return;
+        }
+
         if (!completed)
         {
             SaveProgress();
@@ -656,14 +820,14 @@ public class AchievementManager : MonoBehaviour
         {
             case GameMode.Score:
                 ReportProgress(
-                    AchievementCondition.ClearRound,
+                    AchievementCondition.ClearScoreStage,
                     attemptRound
                 );
 
                 if (sessionForbiddenHits == 0)
                 {
                     ReportProgress(
-                        AchievementCondition.ClearRoundWithoutForbiddenHits,
+                        AchievementCondition.ClearScoreStageWithoutForbiddenHits,
                         attemptRound
                     );
                 }

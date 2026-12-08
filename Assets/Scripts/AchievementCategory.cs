@@ -2,14 +2,17 @@ using System;
 using UnityEngine;
 
 // 도전과제 목록의 분류
+// 도전과제 목록의 분류
 public enum AchievementCategory
 {
-    Common,
-    Round,
-    TimeAttack,
-    ReactionTime,
-    Tracking,
-    Memory
+    Common = 0,
+    Score = 1,
+    TimeAttack = 2,
+    ReactionTime = 3,
+    Tracking = 4,
+    Memory = 5,
+    Defense = 6,
+    Round = 7
 }
 
 // 도전과제의 등급
@@ -25,32 +28,41 @@ public enum AchievementGrade
 public enum AchievementCondition
 {
     // 공통
-    CompleteAnyMode,
-    CompleteWithPerfectAccuracy,
-    TotalTargetHits,
-    CompleteAllModes,
+    CompleteAnyMode = 0,
+    CompleteWithPerfectAccuracy = 1,
+    TotalTargetHits = 2,
+    CompleteAllModes = 3,
 
-    // 라운드
-    ClearRound,
-    ClearRoundWithoutForbiddenHits,
+    // score mode
+    // 기존 조건과 같은 숫자를 유지한다.
+    ClearScoreStage = 4,
+    ClearScoreStageWithoutForbiddenHits = 5,
 
     // 타임어택
-    TimeAttackHits,
-    TimeAttackHitsWithAccuracy,
+    TimeAttackHits = 6,
+    TimeAttackHitsWithAccuracy = 7,
 
     // 반응속도
-    SingleReactionTime,
-    AverageReactionTime,
+    SingleReactionTime = 8,
+    AverageReactionTime = 9,
 
     // 트래킹
-    TrackingSurvivalTime,
-    TrackingContinuousAimTime,
+    TrackingSurvivalTime = 10,
+    TrackingContinuousAimTime = 11,
 
     // 기억력
-    ClearMemoryRound,
-    ClearMemoryRoundWithoutOrderErrors
-}
+    ClearMemoryRound = 12,
+    ClearMemoryRoundWithoutOrderErrors = 13,
 
+    // 거점 방어
+    DefenseTotalEnemyKills = 14,
+    DefenseTotalWins = 15,
+
+    // 폭탄 설치 라운드 모드
+    RoundTotalBombPlants = 16,
+    RoundTotalEnemyKills = 17,
+    RoundTotalWins = 18
+}
 // 도전과제 한 개의 고정 정보를 담는다.
 // 진행도와 달성 여부는 AchievementManager에서 별도로 관리한다.
 [Serializable]

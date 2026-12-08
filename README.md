@@ -8,20 +8,16 @@ Unity 기반 1인칭 조준 훈련 및 폭탄 설치 방어 게임
 
 3D 사격장은 플레이어가 허브를 이동하며 원하는 훈련에 입장하는 Windows 싱글 플레이 게임이다. 정확한 사격, 빠른 타겟 전환, 반응속도, 지속 추적, 순서 기억을 연습하는 기능에 무기 선택과 전투 임무를 추가했다. 폭탄 설치 라운드 모드에서는 적을 피하거나 처치하며 설치 구역에 도착한 뒤, 폭탄이 작동할 때까지 방어한다.
 
-초기 score·타임어택·반응속도·트래킹의 네 가지 훈련 모드에서 출발해 무기 데이터, 재장전, 반동, 확대 조준, 도전과제, 적 AI와 증원까지 확장했다. 기존 점수형 모드는 score mode로 변경하고, 새 폭탄 설치 임무에 라운드 모드라는 이름을 사용했다.
+초기 score·타임어택·반응속도·트래킹의 네 가지 훈련 모드에서 출발해 무기 데이터, 재장전, 반동, 확대 조준, 도전과제, 적 AI와 증원까지 추가했다. 기존 점수형 모드는 score mode로 변경하고, 새 폭탄 설치 임무는 라운드 모드로 설정했다.
 
 | 항목 | 내용 |
 | --- | --- |
-| 개발 형태 | 개인 학습 프로젝트. 기능 기획, 씬 구성, 데이터 조정, 통합 및 테스트를 수행하고 생성형 AI의 코드 작성·검토 지원을 활용했다. |
+| 개발 형태 | 개인 학습 프로젝트. 기능 기획, 씬 구성, 코드 작성 및 AI를 이용한 오류 수정.|
 | 플랫폼 및 입력 | Windows PC / 키보드와 마우스 / 로컬 싱글 플레이 |
 | Unity 버전 | Unity 6.6, 6000.6.7f1 |
-| 주요 기술 | C#, URP, Input System, TextMeshPro, CharacterController, NavMeshAgent, ScriptableObject, PlayerPrefs |
+| 주요 기술 | C#, URP, Input System, CharacterController, NavMeshAgent, ScriptableObject, PlayerPrefs |
 | 현재 결과 | Windows 빌드 실행과 주요 기능을 확인했다. VSync 적용 후 끊김 해소 피드백을 받았으며, 추가 시험에서 외부 프로그램의 포커스 전환에 따른 자동 일시정지를 확인했다. |
 | 네트워크 의존성 | 게임 실행에 서버, 데이터베이스, 계정 로그인, 접속 토큰이 필요하지 않다. |
-
-### 보고서의 확인 범위
-
-첨부 README, 개발 중 공유한 코드와 화면, 제작자의 2026년 12월 7일 수동 테스트 결과 및 Player.log, 강사님의 실행 피드백을 근거로 작성했다. 이 보고서를 작성하는 과정에서 최종 프로젝트 전체를 다시 빌드하거나 자동 테스트를 실행한 것은 아니다. 코드 기본값과 Inspector의 최종 적용값은 다를 수 있다.
 
 ## 2. 설계와 개발 일정
 
@@ -38,8 +34,6 @@ StartScene에서 Play를 선택하면 GameScene에 진입한다. GameManager가 
 
 ### 단계별 개발 일정과 산출물
 
-전체 개발 기간은 약 1개월 반~2개월이다. 정확한 착수일과 단계별 소요 시간은 별도 기록이 없어 날짜를 임의로 나누지 않았다. 아래는 실제 수행 순서이며, Windows 빌드의 추가 기능 검증과 실행 환경 조사는 2026년 12월 7일까지 진행했다.
-
 | 단계 | 수행 내용 | 산출물 |
 | --- | --- | --- |
 | 1. 기반 제작 | 1인칭 이동, 중앙 조준점, 사격과 타겟 생성 | 이동·명중 가능한 기본 사격장 |
@@ -51,36 +45,14 @@ StartScene에서 Play를 선택하면 GameScene에 진입한다. GameManager가 
 
 ## 3. 훈련 기능과 학습 내용 적용
 
-훈련마다 필요한 능력과 종료 조건을 구분했다. 아래 함수명은 제공된 코드와 README에서 확인한 이름이며, 초기 README의 라운드 표기는 현재 score mode로 정리했다.
-
-| 기능과 필요성 | 적용한 학습 내용 / 실제 구현 결과 | 관련 파일과 함수 |
+| 기능과 필요성 | 적용한 학습 내용 및 구현 결과 | 관련 파일과 함수 |
 | --- | --- | --- |
-| 입장과 상태 전환
-훈련 선택 및 재도전 | 좌표 변환, Bounds 검사, 시간 누적, 상태별 입력 제한을 적용했다. 영역을 벗어나면 대기를 취소하고, 재도전 시 씬 재로딩 없이 진행 정보를 초기화한다. | ModeEntrance.cs
-Update(), ResetDwell()
-GameManager.cs
-TryEnterZone(), BeginAttempt(), CancelMode() |
-| score mode
-정확도와 금지 타겟 구분 | 조건문, 점수 집계, 단계별 수치 계산을 적용했다. 정지·이동·금지 타겟을 구분하고 목표 점수 또는 실패 조건을 판정한다. 실행 시험에서 5단계마다 결과창이 표시되는 것을 확인했다. 중간 성공은 자동으로 다음 단계에 진입한다. | ScoreManager.cs
-AddScore()
-GameManager.cs
-CheckScoreStageClear(), TryAdvanceWithoutResult() |
-| 타임어택
-빠른 타겟 전환 | 스폰 포인트와 활성 타겟 관리, 시간 제한, 통계 계산을 적용했다. 타겟 하나를 명중하면 다음 타겟을 생성하고 종료 시 명중 수와 정확도를 표시한다. | TargetSpawner.cs
-PlayerShooting.cs: Shoot()
-GameManager.cs
-UpdateTimeText(), EndGame() |
-| 반응속도
-출현 후 반응 측정 | 대기·출현·피드백 상태와 시간 측정을 분리했다. 조기 클릭을 구분하고 정상 시도 완료 후 평균·최단 반응 시간을 표시한다. | GameManager.cs
-BeginReactionWait(), TryBeginShot(), OnReactionTargetHit() |
-| 트래킹
-지속적인 조준 유지 | 벡터 이동, Raycast, 시간 누적을 적용했다. 경계에서 이동 방향을 바꾸고 시간이 지날수록 가속한다. 재접촉만으로 회복하지 않고 연속 추적 조건을 검사한다. | GameManager.cs
-InitializeTracking(), UpdateTracking(), UpdateTrackingProgress() |
-| 기억력 사격
-표시된 순서 기억 | 배열, 인덱스, 상태 전환을 적용했다. 순서를 제시한 뒤 사격 순서를 비교하고 오답·시간 초과·정답 완료를 판정한다. | GameManager.cs
-InitializeMemory(), ShowMemoryCue(), SubmitMemoryShot(), FinishMemory() |
-
-수치 확인: 최신 코드의 트래킹 연속 회복 기본값은 1초다. 초기 README의 0.5초 설명과 차이가 있어 보고서에서는 이전 수치를 확정값으로 사용하지 않았다. 최종 배포 수치는 제출 프로젝트의 Inspector 설정을 기준으로 확인한다.
+| **입장과 상태 전환**<br>훈련 선택 및 재도전 | 좌표 변환, Bounds 검사, 시간 누적과 상태별 입력 제한을 적용했다. 입장 영역을 벗어나면 대기를 취소하고, 재도전 시 씬을 다시 불러오지 않고 진행 정보를 초기화한다. | **ModeEntrance.cs**<br>`Update()`, `ResetDwell()`<br>**GameManager.cs**<br>`TryEnterZone()`, `BeginAttempt()`, `CancelMode()` |
+| **score mode**<br>정확한 사격과 금지 타겟 구분 | 조건문, 점수 집계와 단계별 수치 계산을 적용했다. 정지·이동·금지 타겟을 구분하고 목표 점수와 실패 조건을 판정한다. 중간 단계 성공 시 다음 단계로 진행하며, 5단계마다 결과창을 표시한다. | **ScoreManager.cs**<br>`AddScore()`<br>**GameManager.cs**<br>`CheckScoreStageClear()`, `TryAdvanceWithoutResult()` |
+| **타임어택**<br>빠른 타겟 전환 | 스폰 포인트와 활성 타겟 관리, 시간 제한과 통계 계산을 적용했다. 타겟을 하나씩 유지하고 명중하면 다음 타겟을 생성한다. 종료 시 명중 수와 정확도를 표시한다. | **TargetSpawner.cs**<br>타겟 생성 및 관리<br>**PlayerShooting.cs**<br>`Shoot()`<br>**GameManager.cs**<br>`UpdateTimeText()`, `EndGame()` |
+| **반응속도**<br>타겟 출현 후 반응 측정 | 대기·출현·피드백 상태와 시간 측정을 분리했다. 타겟 출현 전 클릭을 구분하고, 정상 시도를 완료하면 평균·최단 반응 시간을 표시한다. | **GameManager.cs**<br>`BeginReactionWait()`, `TryBeginShot()`, `OnReactionTargetHit()` |
+| **트래킹**<br>지속적인 조준 유지 | 벡터 이동, Raycast와 시간 누적을 적용했다. 타겟이 경계에 도달하면 이동 방향을 바꾸고, 시간이 지날수록 속도를 높인다. 타겟을 일정 시간 연속으로 추적해야 실패까지의 여유 시간을 회복한다. | **GameManager.cs**<br>`InitializeTracking()`, `UpdateTracking()`, `UpdateTrackingProgress()` |
+| **기억력 사격**<br>표시된 순서 기억 | 배열, 인덱스와 상태 전환을 적용했다. 타겟 순서를 제시한 뒤 플레이어의 사격 순서와 비교해 정답 완료, 오답과 시간 초과를 판정한다. | **GameManager.cs**<br>`InitializeMemory()`, `ShowMemoryCue()`, `SubmitMemoryShot()`, `FinishMemory()` |
 
 ## 4. 무기, 사격 및 화면 피드백
 
@@ -88,26 +60,13 @@ InitializeMemory(), ShowMemoryCue(), SubmitMemoryShot(), FinishMemory() |
 
 권총, 돌격소총, 저격소총, 산탄총을 선택할 수 있도록 구성했다. WeaponData에 모델, 피해량, 발사 간격, 탄창, 재장전 시간, 산탄 개수·각도, 반동과 조준 설정을 저장했다. 같은 사격 코드를 사용하면서 데이터 변경으로 총기별 차이를 조정하는 ScriptableObject 활용 방식이다.
 
-| 기능 | 학습 내용과 구현 결과 | 파일과 함수 |
+| 기능과 필요성 | 적용한 학습 내용 및 구현 결과 | 관련 파일과 함수 |
 | --- | --- | --- |
-| 장착 및 표시 | 프리팹 생성, Transform 조정, 참조 연결, 로컬 저장을 적용했다. 저장된 무기를 복원하고 HUD가 실제 EquippedWeapon을 표시하도록 분리했다. | PlayerWeapon.cs
-Start(), Equip()
-ArmoryUI.cs: EquipWeapon()
-EquippedWeaponUI.cs: RefreshText() |
-| 사격 및 재장전 | 중앙 Raycast, 발사 간격과 상태 검사를 적용했다. 자동·반자동 입력을 구분하고 탄약을 차감한다. 산탄총은 여러 산탄의 방향과 피해를 처리한다. | PlayerShooting.cs
-Update(), Shoot(), ShootRound(), ShootDefense(), TryStartReload(), UpdateReload() |
-| 모델·카메라 반동 | 목표값과 표시값을 분리하고 시간 기반 보간을 적용했다. 연사 시 반동을 누적하되 상한을 두고 사격 중단 후 회복시킨다. | PlayerWeapon.cs
-PlayRecoil(), ResetRecoil()
-HubPlayerController.cs
-AddCameraRecoil(), UpdateCameraRecoil() |
-| 확대 조준 | FOV와 감도는 부드럽게 전환하고 스코프 UI는 입력 상태에 맞춰 표시한다. 원 외곽은 반투명으로 바꿔 주변을 볼 수 있게 했다. | PlayerScope.cs
-Update(), SetScopeVisuals(), ResetScope()
-ScopeOverlayGraphic.cs
-OnPopulateMesh() |
-| 사격 효과 | 총알 궤적과 총구 화염을 명중 판정과 분리했다. 트레이서 속도는 시각 효과용이며 즉시 수행하는 Raycast 판정의 속도를 바꾸지 않는다. 외부 화염 프리팹을 총구에 연결했다. | PlayerShotFeedback.cs
-BeginShot(), ShowTracer(), ResetEffects()
-RoundEnemyShotFeedback.cs
-PlayShot(), ResetFeedback() |
+| **무기 장착 및 표시**<br>총기 선택과 장착 상태 안내 | 프리팹 생성, Transform 조정, 컴포넌트 참조와 로컬 저장을 적용했다. 선택한 총기의 모델을 교체하고 마지막 장착 무기를 복원한다. HUD에는 실제 장착 무기와 교체 가능 상태를 표시한다. | **PlayerWeapon.cs**<br>`Start()`, `Equip()`<br>**ArmoryUI.cs**<br>`EquipWeapon()`<br>**EquippedWeaponUI.cs**<br>`RefreshText()` |
+| **사격 및 재장전**<br>총기별 사격 방식 구현 | 화면 중앙 Raycast, 발사 간격과 상태 검사를 적용했다. 자동·반자동 입력을 구분하고 탄약 차감과 재장전을 처리한다. 산탄총은 여러 산탄의 방향을 계산하고 적에게 명중한 피해를 합산한다. | **PlayerShooting.cs**<br>`Update()`, `Shoot()`, `ShootRound()`, `ShootDefense()`, `TryStartReload()`, `UpdateReload()` |
+| **모델·카메라 반동**<br>발사 감각과 조준 변화 표현 | 목표 반동과 실제 표시값을 분리하고 시간 기반 보간을 적용했다. 연사 시 반동을 누적하되 상한을 설정하며, 사격을 멈추면 점차 회복한다. | **PlayerWeapon.cs**<br>`PlayRecoil()`, `ResetRecoil()`<br>**HubPlayerController.cs**<br>`AddCameraRecoil()`, `UpdateCameraRecoil()` |
+| **확대 조준**<br>먼 거리의 타겟 조준 | 카메라 FOV와 마우스 감도 보간, 입력에 따른 UI 전환을 적용했다. 우클릭 중 스코프를 표시하고 해제 시 UI를 숨긴다. 스코프 바깥 영역은 반투명으로 표시한다. | **PlayerScope.cs**<br>`Update()`, `SetScopeVisuals()`, `ResetScope()`<br>**ScopeOverlayGraphic.cs**<br>`OnPopulateMesh()` |
+| **총구 화염과 탄환 궤적**<br>발사 위치와 방향 전달 | 사격 효과를 피해 판정과 분리하고 궤적 오브젝트를 재사용했다. 총구에 화염 프리팹을 연결하고 짧은 궤적을 표시한다. 궤적의 이동 속도는 시각 효과에만 적용되며 Raycast 피해 판정에는 영향을 주지 않는다. | **PlayerShotFeedback.cs**<br>`BeginShot()`, `ShowTracer()`, `ResetEffects()`<br>**RoundEnemyShotFeedback.cs**<br>`PlayShot()`, `ResetFeedback()` |
 
 ### 플레이 화면에서 확인할 결과
 
@@ -117,21 +76,16 @@ PlayShot(), ResetFeedback() |
 
 ### 라운드 모드: 접근, 설치, 방어
 
-적이 처음부터 골목을 순찰하거나 지정 위치와 옥상을 경계하도록 배치했다. 플레이어는 적을 피하거나 처치하면서 설치 구역까지 이동한다. 설치 후에는 남은 적의 접근과 주기적인 증원에 대응하면서 폭탄의 작동을 기다린다. 폭탄 작동은 성공, 플레이어 체력 소진 또는 적의 해체 완료는 실패로 처리한다.
-
-| 필요 기능 | 학습 내용 / 동작 결과 | 관련 파일과 함수 |
+| 기능과 필요성 | 적용한 학습 내용 및 구현 결과 | 관련 파일과 함수 |
 | --- | --- | --- |
-| 적 이동·시야·공격 | NavMesh 경로, 거리·각도, Raycast를 결합했다. 플레이어를 발견하면 멈춰 조준하고 공격한다. 벽에 가려지면 공격을 중단하며 역할별 이동을 처리한다. | RoundEnemy.cs
-BeginRun(), MoveToCurrentPoint(), CanSeePlayer(), UpdateAttack() |
-| 폭탄 설치·해체 | 영역 판정, 바닥 검색, 설치 공간 검사와 타이머를 사용했다. F 입력 유지로 설치하고, 적의 해체 가능 조건과 완료 시간을 검사한다. | GameManager.cs
-UpdateRoundBomb(), TryFindRoundPlantPosition(), UpdatePlantedRoundBomb(), TryStartRoundDefuse() |
-| 증원과 정리 | 리스트와 개체 생성·제거를 사용했다. 생존 증원 수를 제한하고, 재도전·종료 시 증원과 폭탄을 정리한다. | GameManager.cs
-UpdateRoundReinforcements(), SpawnRoundReinforcementWave(), ClearRoundReinforcements(), ResetRoundBomb() |
-| 체력·결과·재도전 | 피해 검증, 체력 하한, 종료 상태를 적용했다. 체력을 HUD에 표시하고 재도전 시 초기 체력과 적의 시작 상태를 복구하도록 구성했다. | GameManager.cs
-ApplyRoundPlayerDamage(), FinishRound(), BeginAttempt()
-DefenseHealthUI.cs: RefreshUI() |
+| **적 이동·시야·공격**<br>순찰과 경계 전투 | NavMesh 경로 탐색, 거리·각도 검사와 Raycast를 결합했다. 적은 플레이어를 발견하면 멈춰 조준한 뒤 공격한다. 벽에 가려지면 공격을 중단하고, 순찰병과 경계병의 역할에 따라 이동한다. | **RoundEnemy.cs**<br>`BeginRun()`, `MoveToCurrentPoint()`, `CanSeePlayer()`, `UpdateAttack()` |
+| **폭탄 설치·해체**<br>임무 진행과 승패 조건 | 영역 판정, 바닥 검색, 설치 공간 검사와 타이머를 적용했다. 설치 가능 위치에서 F 키를 유지하면 폭탄을 설치한다. 설치 후 작동까지의 시간을 계산하고 적의 해체 조건과 완료 여부를 검사한다. | **GameManager.cs**<br>`UpdateRoundBomb()`, `TryFindRoundPlantPosition()`, `UpdatePlantedRoundBomb()`, `TryStartRoundDefuse()` |
+| **증원 생성 및 정리**<br>설치 후 방어 전투 유지 | 리스트와 오브젝트 생성·제거를 적용했다. 폭탄 설치 후 일정한 간격으로 증원을 생성하고 생존 증원 수를 제한한다. 재도전하거나 모드를 종료하면 생성한 증원과 폭탄을 정리한다. | **GameManager.cs**<br>`UpdateRoundReinforcements()`, `SpawnRoundReinforcementWave()`, `ClearRoundReinforcements()`, `ResetRoundBomb()` |
+| **체력·결과·재도전**<br>피해와 임무 결과 전달 | 피해값 검증, 체력 하한과 종료 상태 처리를 적용했다. 현재 체력을 HUD에 표시하고 성공·실패 결과를 처리한다. 재도전 시 초기 체력과 적의 시작 상태를 복구한다. | **GameManager.cs**<br>`ApplyRoundPlayerDamage()`, `FinishRound()`, `BeginAttempt()`<br>**DefenseHealthUI.cs**<br>`RefreshUI()` |
+| **거점 방어**<br>기존 방어 모드 진행 | 컨트롤러와 적 컴포넌트의 역할을 나누고 참조를 전달했다. 방어 진행 상태에 따라 적을 초기화·이동시키며, 피해와 사망 및 이동 중단을 처리한다. | **DefenseModeController.cs**<br>`BeginRun()`, `Tick()`<br>**DefenseEnemy.cs**<br>`Initialize()`, `TakeDamage()`, `StopMoving()` |
+| **도전과제와 저장**<br>반복 플레이 목표 제공 | 플레이 기록 집계와 로컬 저장을 적용했다. 사격·명중·반응속도·트래킹 기록을 조건과 비교하고 진행도와 달성 상태를 저장한다. 20개 도전과제의 저장을 확인했으며, 달성 순간의 알림은 미구현 상태다. | **AchievementManager.cs**<br>`RecordShot()`, `RecordHit()`, `RecordReaction()`, `RecordTracking()`, `SaveProgress()` |
 
-코드 기본값: 플레이어 체력 100, 설치 3초, 작동 대기 60초, 설치 후 적 접근 대기 8초, 해체 3초. 증원은 접근 대기 종료 후 시작해 10초 간격으로 최대 2명씩 요청하며 생존 증원 상한은 6명이다. 최초 배치 적과 증원은 별도로 관리한다. 실제 배포값은 Inspector 설정에 따른다.
+코드 기본값: 플레이어 체력 100, 설치 3초, 작동 대기 60초, 설치 후 적 접근 대기 8초, 해체 3초. 증원은 접근 대기 종료 후 시작해 10초 간격으로 최대 2명씩 요청하며 존재할 수 있는 증원 상한은 6명이다. 최초 배치 적과 증원은 별도로 관리한다.
 
 ### 거점 방어와 도전과제
 
@@ -166,7 +120,7 @@ DefenseHealthUI.cs: RefreshUI() |
 5. 입장 영역에서 안내된 대기 시간을 유지하면 모드가 시작된다.
 6. 결과창에서 재도전하거나 허브로 복귀한다. Esc 메뉴에서도 진행을 중지하고 메뉴로 이동할 수 있다.
 
-PlayerPrefs로 저장한 무기와 기록은 같은 PC의 동일한 사용자 환경에서 재실행할 때 유지된다. 다른 PC로 빌드 폴더만 복사하는 것은 저장 기록 이전을 뜻하지 않는다.
+PlayerPrefs로 저장한 무기와 기록은 같은 PC의 동일한 사용자 환경에서 재실행할 때 유지된다.
 
 ### Unity 프로젝트 실행
 
@@ -200,8 +154,6 @@ Unity Hub에서 6000.6.7f1로 열고 패키지 복원 후 Assets/Scenes/StartSce
 | 일시정지 화면 | Esc 입력에 의한 정지·재개. 외부 프로그램의 포커스 전환에 의한 자동 정지는 별도 환경 이슈로 구분 |
 
 ## 7. 기능 테스트와 개선 기록
-
-2026년 12월 7일, 제작자가 Windows 실행 파일을 직접 조작해 확인했다. 아래는 제출한 시험 결과를 기능별로 묶은 수동 테스트 기록이다. 자동화 테스트나 모든 경계 조건의 통과를 의미하지 않는다.
 
 | 확인 항목 | 확인한 동작 | 결과 |
 | --- | --- | --- |
@@ -243,21 +195,6 @@ Unity Hub에서 6000.6.7f1로 열고 패키지 복원 후 Assets/Scenes/StartSce
 | 16~20 | 집요한 추적자, 완벽한 추적, 좋은 기억력, 사진 같은 기억, 완벽한 기억 |
 
 남은 기능: 도전과제를 달성했을 때의 화면 알림은 구현하지 않았다. 저장된 달성 여부를 확인하는 기능과 달성 순간의 알림 기능을 구분해 기록했다.
-
-### 30분 실행 중 메모리 측정
-
-허브 대기만 유지한 시험이 아니라 여러 모드를 이용하면서 기록한 게임 프로세스의 메모리 사용량이다. 측정 중 일시정지가 포함되었으므로 연속 플레이 30분 시험으로 표기하지 않는다.
-
-| 실행 경과 시간 | 메모리 사용량 | 직전 측정 대비 |
-| --- | --- | --- |
-| 2분 | 477.4 MB | 기준 측정 |
-| 10분 | 505.9 MB | +28.5 MB |
-| 20분 | 506.1 MB | +0.2 MB |
-| 30분 | 521.2 MB | +15.1 MB |
-
-2분 시점과 비교하면 30분 시점에 43.8 MB 증가했다. 10~20분 구간은 거의 유지됐으나 이후 다시 증가했다. 모드 사용에 따른 자원 적재와 회수 시점을 통제하지 않았으므로 이 네 개 수치만으로 메모리 누수 여부를 확정하지 않는다.
-
-장시간 실행에서 관찰한 자동 일시정지는 별도 진단 로그에서 외부 프로그램으로의 포커스 전환과 연결됐다. 해당 조사 기록은 10절에 정리했다. 메모리 측정 실행과 짧은 진단 로그 실행은 별도의 시험이다.
 
 ## 9. 대표 버그 분석과 성능 개선
 
@@ -310,17 +247,13 @@ Unity Hub에서 6000.6.7f1로 열고 패키지 복원 후 Assets/Scenes/StartSce
 
 ### 사용 리소스와 조정 내용
 
-| 리소스 | 출처 / 적용 범위 | 프로젝트에서 수행한 작업 |
+| 리소스 | 출처 및 적용 범위 | 프로젝트에서 수행한 작업 |
 | --- | --- | --- |
-| 총기 모델 | Low Poly Weapons VOL.1
-Simon Mercuzot
-Unity Asset Store | M1911, M4_8 등 모델을 활용하고 장착 위치·회전·크기, 총구 지점, 총기별 WeaponData 및 사격 로직을 연결했다. |
-| 총구 화염 | Toon Muzzleflash Pack
-Infima Games
-Unity Asset Store | 예제 프리팹을 총구 자식으로 배치했다. 확인된 M4_8의 14번 프리팹은 로컬 위치 (0, 0, -0.2934), 회전 (0, 90, 0), 크기 (0.05, 0.05, 0.05)로 조정했다. 다른 총기에 그대로 공통 적용하는 값은 아니다. |
-| 맵과 UI | Unity 기본 오브젝트, uGUI, TextMeshPro | 허브·훈련 구역과 임무 맵을 구성하고, 골목·옥상·설치 구역·스폰 지점을 배치했다. HUD와 결과·무기·도전과제 패널을 연결했다. |
-| 폰트와 사운드 | 맑은 고딕 기반 malgun SDF 및 사격·명중·재장전 효과음 | 폰트 에셋과 AudioClip을 UI·전투에 연결했다. 음원 개별 파일의 원출처와 배포 조건, 폰트 포함 조건은 별도 확인이 필요하다. |
-| 추가 효과 에셋 | Free Quick Effects Vol.1 등 비교용으로 가져온 효과 | 후보를 비교한 기록은 있으나 최종 사용 목록은 확인되지 않았다. 실제 적용된 효과와 단순 임포트한 패키지를 구분해 정리할 필요가 있다. |
+| **총기 모델** | **Low Poly Weapons VOL.1**<br>제작: Simon Mercuzot<br>배포: Unity Asset Store | M1911, M4_8 등 모델을 활용했다. 장착 위치·회전·크기와 총구 지점을 조정하고, 총기별 WeaponData와 사격 로직을 연결했다. |
+| **총구 화염** | **Toon Muzzleflash Pack**<br>제작: Infima Games<br>배포: Unity Asset Store | 예제 프리팹을 총구의 자식으로 배치했다. 확인된 M4_8의 14번 프리팹은 로컬 위치 (0, 0, -0.2934), 회전 (0, 90, 0), 크기 (0.05, 0.05, 0.05)로 조정했다. 이 값은 해당 총기에 맞춘 설정이며 다른 총기에 공통으로 적용하는 값은 아니다. |
+| **맵과 UI** | **Unity 기본 오브젝트**<br>**uGUI·TextMeshPro** | 허브·훈련 구역과 임무 맵을 구성하고 골목·옥상·설치 구역·스폰 지점을 배치했다. HUD와 결과·무기 선택·도전과제 패널을 연결했다. |
+| **폰트와 사운드** | **맑은 고딕 기반 malgun SDF**<br>**사격·명중·재장전 효과음** | 폰트 에셋과 AudioClip을 UI 및 전투 기능에 연결했다. 개별 음원의 원출처와 배포 조건, 폰트 포함 조건은 별도 확인이 필요하다. |
+| **추가 효과 에셋** | **Free Quick Effects Vol.1 등**<br>비교용으로 가져온 효과 에셋 | 후보를 비교한 기록은 있으나 최종 사용 목록은 확인되지 않았다. 실제 적용한 효과와 비교 목적으로 임포트한 패키지를 구분해 정리할 필요가 있다. |
 
 [Low Poly Weapons VOL.1 — 공식 에셋 페이지](https://assetstore.unity.com/packages/3d/props/guns/low-poly-weapons-vol-1-151980)
 

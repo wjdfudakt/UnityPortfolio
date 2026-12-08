@@ -1146,7 +1146,15 @@ public class RoundEnemy : MonoBehaviour
 
     private void Die()
     {
+        if (isDead)
+            return;
+
         isDead = true;
+
+        if (AchievementManager.Instance != null)
+        {
+            AchievementManager.Instance.RecordCombatEnemyKill();
+        }
 
         // 이동, 조준, 공격을 모두 종료한다.
         EndRun();

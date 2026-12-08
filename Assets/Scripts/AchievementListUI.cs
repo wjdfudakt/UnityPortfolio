@@ -20,7 +20,7 @@ public class AchievementListUI : MonoBehaviour
     private bool started;
     private bool listCreated;
 
-    // -1은 전체, 0~5는 AchievementCategory의 순서다.
+    // -1은 전체, 0~7는 AchievementCategory의 순서다.
     private int selectedCategory = -1;
 
     private void Start()
@@ -169,15 +169,17 @@ public class AchievementListUI : MonoBehaviour
 
     // 분류 버튼에서 정수 값을 전달한다.
     // 0: 공통
-    // 1: 라운드
+    // 1: 점수
     // 2: 타임어택
     // 3: 반응속도
     // 4: 트래킹
     // 5: 기억력
+    // 6: 설치 및 방어
+    // 7: 폭탄 설치 라운드
     public void SetFilter(int categoryIndex)
     {
         if (categoryIndex < -1 ||
-            categoryIndex > (int)AchievementCategory.Memory)
+            categoryIndex > (int)AchievementCategory.Round)
         {
             return;
         }

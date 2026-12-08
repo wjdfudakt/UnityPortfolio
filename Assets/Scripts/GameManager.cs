@@ -2276,18 +2276,12 @@ public class GameManager : MonoBehaviour
 
         ClearEntryPrompt(null);
 
+        // 훈련·거점 방어·라운드 모드 모두 도전과제를 기록한다.
         if (AchievementManager.Instance != null)
         {
-            if (usesTargetSpawner)
-            {
-                AchievementManager.Instance.BeginSession(
-                    GameSettings.SelectedMode
-                );
-            }
-            else
-            {
-                AchievementManager.Instance.EndSession();
-            }
+            AchievementManager.Instance.BeginSession(
+                GameSettings.SelectedMode
+            );
         }
 
         BeginAttempt();
@@ -2379,6 +2373,12 @@ public class GameManager : MonoBehaviour
 
         ApplyCursor();
 
+        // 방어·라운드 모드의 분기에서 return하기 전에 기록을 시작한다.
+        if (AchievementManager.Instance != null)
+        {
+            AchievementManager.Instance.BeginAttempt(CurrentStage);
+        }
+
         if (IsRoundMode)
         {
             roundCurrentPlayerHealth = RoundMaxPlayerHealth;
@@ -2432,9 +2432,6 @@ public class GameManager : MonoBehaviour
             CurrentStage
         );
 
-        if (AchievementManager.Instance != null)
-            AchievementManager.Instance.BeginAttempt(CurrentStage);
-
         if (IsMemory)
         {
             InitializeMemory();
@@ -2477,6 +2474,10 @@ public class GameManager : MonoBehaviour
             return;
 
         hasEnded = true;
+        if (AchievementManager.Instance != null)
+        {
+            AchievementManager.Instance.FinishAttempt(cleared);
+        }
         lastRunCompleted = cleared;
         scoreStageCleared = false;
 
@@ -2797,6 +2798,11 @@ public class GameManager : MonoBehaviour
         roundBombPlanted = true;
         roundBombRemaining = Mathf.Max(1f, roundActivationDuration);
 
+        if (AchievementManager.Instance != null)
+        {
+            AchievementManager.Instance.RecordRoundBombPlanted();
+        }
+
         roundRetakeRemaining = Mathf.Max(0f, roundRetakeDelay);
         ResetRoundDefuse();
 
@@ -3006,6 +3012,10 @@ public class GameManager : MonoBehaviour
             return;
 
         hasEnded = true;
+        if (AchievementManager.Instance != null)
+        {
+            AchievementManager.Instance.FinishAttempt(cleared);
+        }
 
         // 결과창이 열리면 진행 중이던 설치와 해체를 종료한다.
         CancelRoundPlanting();

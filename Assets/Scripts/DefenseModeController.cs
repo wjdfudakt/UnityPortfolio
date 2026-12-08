@@ -624,6 +624,11 @@ public class DefenseModeController : MonoBehaviour
 
             enemies.Remove(enemy);
             defeatedEnemies++;
+
+            if (AchievementManager.Instance != null)
+            {
+                AchievementManager.Instance.RecordCombatEnemyKill();
+            }
         }
 
         return true;
