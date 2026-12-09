@@ -48,7 +48,7 @@ StartScene에서 Play를 선택하면 GameScene에 진입한다. GameManager가 
 | 기능과 필요성 | 적용한 학습 내용 및 구현 결과 | 관련 파일과 함수 |
 | --- | --- | --- |
 | **입장과 상태 전환**<br>훈련 선택 및 재도전 | 좌표 변환, Bounds 검사, 시간 누적과 상태별 입력 제한을 적용했다. 입장 영역을 벗어나면 대기를 취소하고, 재도전 시 씬을 다시 불러오지 않고 진행 정보를 초기화한다. | **ModeEntrance.cs**<br>`Update()`, `ResetDwell()`<br>**GameManager.cs**<br>`TryEnterZone()`, `BeginAttempt()`, `CancelMode()` |
-| **score mode**<br>정확한 사격과 금지 타겟 구분 | 조건문, 점수 집계와 단계별 수치 계산을 적용했다. 정지·이동·금지 타겟을 구분하고 목표 점수와 실패 조건을 판정한다. 중간 단계 성공 시 다음 단계로 진행하며, 5단계마다 결과창을 표시한다. | **ScoreManager.cs**<br>`AddScore()`<br>**GameManager.cs**<br>`CheckScoreStageClear()`, `TryAdvanceWithoutResult()` |
+| **점수 모드**<br>정확한 사격과 금지 타겟 구분 | 조건문, 점수 집계와 단계별 수치 계산을 적용했다. 정지·이동·금지 타겟을 구분하고 목표 점수와 실패 조건을 판정한다. 중간 단계 성공 시 다음 단계로 진행하며, 5단계마다 결과창을 표시한다. | **ScoreManager.cs**<br>`AddScore()`<br>**GameManager.cs**<br>`CheckScoreStageClear()`, `TryAdvanceWithoutResult()` |
 | **타임어택**<br>빠른 타겟 전환 | 스폰 포인트와 활성 타겟 관리, 시간 제한과 통계 계산을 적용했다. 타겟을 하나씩 유지하고 명중하면 다음 타겟을 생성한다. 종료 시 명중 수와 정확도를 표시한다. | **TargetSpawner.cs**<br>타겟 생성 및 관리<br>**PlayerShooting.cs**<br>`Shoot()`<br>**GameManager.cs**<br>`UpdateTimeText()`, `EndGame()` |
 | **반응속도**<br>타겟 출현 후 반응 측정 | 대기·출현·피드백 상태와 시간 측정을 분리했다. 타겟 출현 전 클릭을 구분하고, 정상 시도를 완료하면 평균·최단 반응 시간을 표시한다. | **GameManager.cs**<br>`BeginReactionWait()`, `TryBeginShot()`, `OnReactionTargetHit()` |
 | **트래킹**<br>지속적인 조준 유지 | 벡터 이동, Raycast와 시간 누적을 적용했다. 타겟이 경계에 도달하면 이동 방향을 바꾸고, 시간이 지날수록 속도를 높인다. 타겟을 일정 시간 연속으로 추적해야 실패까지의 여유 시간을 회복한다. | **GameManager.cs**<br>`InitializeTracking()`, `UpdateTracking()`, `UpdateTrackingProgress()` |
@@ -110,32 +110,6 @@ StartScene에서 Play를 선택하면 GameScene에 진입한다. GameManager가 
 | 정확한 패키지 버전 | 미확인. 제출 프로젝트의 `Packages/manifest.json`, `Packages/packages-lock.json` 확인 필요 |
 | 최소·권장 사양 | 별도 성능 기준 시험을 하지 않아 확정하지 않음 |
 | 서버·DB·접속 정보 | 사용하지 않음. 초기 설정, 접속 예시, 비밀번호 및 토큰은 해당 없음 |
-
-### Windows 빌드 실행
-
-1. 전달받은 Windows 빌드 폴더의 압축을 해제한다.
-2. `UnityPortfolio.exe`를 실행한다. `UnityPortfolio_Data`, 동봉 DLL 및 실행에 필요한 하위 폴더를 함께 유지한다.
-3. 시작 메뉴에서 **Play**를 선택해 허브에 입장한다.
-4. 허브에서 B로 무기를 선택하고 원하는 모드의 입장 영역으로 이동한다.
-5. 입장 영역에서 안내된 대기 시간을 유지하면 모드가 시작된다.
-6. 결과창에서 재도전하거나 허브로 복귀한다. Esc 메뉴에서도 진행을 중지하고 메뉴로 이동할 수 있다.
-
-PlayerPrefs로 저장한 무기와 기록은 같은 PC의 동일한 사용자 환경에서 재실행할 때 유지된다.
-
-### Unity 프로젝트 실행
-
-Unity Hub에서 6000.6.7f1로 열고 패키지 복원 후 Assets/Scenes/StartScene을 실행한다. 재빌드 시 씬 목록은 StartScene, GameScene 순서로 구성하고 VSync 활성화 설정을 유지한다.
-
-| 입력 | 기능과 조건 |
-| --- | --- |
-| W / A / S / D | 허브와 이동이 허용된 방어·라운드 모드에서 이동. 고정 위치 훈련과 폭탄 설치 중에는 제한된다. |
-| 마우스 이동 | 좌우·상하 시점 회전. 일시정지와 UI 조작 중에는 제한된다. |
-| 왼쪽 버튼 | 사격 가능한 모드에서 발사. 자동화기는 누름 유지, 반자동은 클릭. 트래킹은 클릭 없이 조준점을 유지한다. |
-| 오른쪽 버튼 | 확대 조준 가능한 무기의 스코프 사용. 놓으면 스코프 UI가 즉시 사라지고 시야는 부드럽게 복귀한다. |
-| R | 재장전. 진행 상태와 탄창 조건에 따라 허용된다. |
-| B / J | 허브에서 각각 무기 선택창 / 도전과제 창 열기. |
-| F 길게 누르기 | 라운드 모드 설치 가능 구역에서 폭탄 설치. 설치 공간과 진행 조건을 충족해야 한다. |
-| Esc / UI 클릭 | 일시정지·재개 또는 열린 창 닫기. 결과창의 Continue, Retry, Cancel과 일시정지창의 Exit Mode, Main Menu로 진행을 선택한다. |
 
 ### 동작을 확인할 화면
 
