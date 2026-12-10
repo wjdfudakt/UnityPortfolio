@@ -5,7 +5,8 @@ using UnityEngine.AI;
 public class DefenseEnemy : MonoBehaviour
 {
     [Header("체력")]
-    [SerializeField, Min(1f)] private float maxHealth = 100f;
+    [SerializeField, Min(1f)]
+    private float maxHealth = 100f;
 
     [Header("실행 중 확인용")]
     [SerializeField] private float currentHealth;
@@ -36,6 +37,14 @@ public class DefenseEnemy : MonoBehaviour
     [SerializeField, Min(1f)]
     private float attackTurnSpeed = 360f;
 
+    [Header("해체 표시")]
+    [SerializeField] private GameObject defuseMarker;
+
+    [Header("플레이어 발견 표시")]
+    [SerializeField] private GameObject alertMarker;
+
+    private bool playerDetected;
+
     private float aimElapsed;
     private float attackCooldown;
 
@@ -55,6 +64,9 @@ public class DefenseEnemy : MonoBehaviour
     private void Awake()
     {
         agent = GetComponent<NavMeshAgent>();
+
+        SetDefuseMarker(false);
+        SetAlertMarker(false);
     }
 
     public bool Initialize(
@@ -64,6 +76,10 @@ public class DefenseEnemy : MonoBehaviour
     {
         initialized = false;
         movementEnabled = false;
+        playerDetected = false;
+
+        SetAlertMarker(false);
+        SetDefuseMarker(false);
 
         gameManager = manager;
         objective = target;
@@ -141,6 +157,9 @@ public class DefenseEnemy : MonoBehaviour
 
     private void Update()
     {
+        // 이번 프레임에서 실제로 발견했을 때만 표시한다.
+        playerDetected = false;
+
         if (!IsAlive || !movementEnabled)
             return;
 
@@ -158,7 +177,7 @@ public class DefenseEnemy : MonoBehaviour
             gameManager.IsPlaying &&
             gameManager.CanLook;
 
-        // 일시정지나 결과 표시 중에는 이동과 공격 시간을 모두 멈춘다.
+        // 일시정지나 결과 표시 중에는 이동과 공격 시간을 멈춘다.
         if (!canAct)
         {
             agent.isStopped = true;
@@ -209,12 +228,14 @@ public class DefenseEnemy : MonoBehaviour
                 );
             }
 
-            // 해체 중에는 아래의 플레이어 공격 코드를 실행하지 않는다.
+            // 해체 중에는 플레이어 발견 표시와 공격을 하지 않는다.
             return;
         }
 
         if (CanSeePlayer(player))
         {
+            playerDetected = true;
+
             // 경로는 유지한 채 이동만 멈춘다.
             agent.isStopped = true;
 
@@ -232,24 +253,81 @@ public class DefenseEnemy : MonoBehaviour
                 return;
             }
 
-            // 피해 처리에서 게임이 끝날 수 있으므로 시간을 먼저 설정한다.
+            // 피해 처리에서 게임이 끝날 수 있으므로 먼저 설정한다.
             attackCooldown = Mathf.Max(0.1f, attackInterval);
 
             defense.TakePlayerDamage(attackDamage);
             return;
         }
 
-        // 플레이어를 놓치면 다음 발견 시 다시 조준 준비 시간이 필요하다.
+        // 플레이어를 놓치면 다음 발견 시 다시 조준한다.
         aimElapsed = 0f;
 
-        // 현재 단계에서는 스파이크를 향하던 이동을 재개한다.
+        // 스파이크를 향하던 이동을 재개한다.
         agent.updateRotation = true;
         agent.isStopped = false;
     }
 
+    private void LateUpdate()
+    {
+        bool canShow =
+            IsAlive &&
+            movementEnabled &&
+            agent != null &&
+            agent.isActiveAndEnabled &&
+            agent.isOnNavMesh &&
+            Time.deltaTime > 0f &&
+            gameManager != null &&
+            gameManager.IsDefense &&
+            gameManager.IsPlaying &&
+            gameManager.CanLook;
+
+        DefenseModeController defense = canShow
+            ? gameManager.ActiveDefense
+            : null;
+
+        bool isDefusing =
+            defense != null &&
+            defense.DefusingEnemy == this;
+
+        // 실제 해체 담당자는 노란색 표시만 켠다.
+        SetDefuseMarker(isDefusing);
+
+        bool showAlert =
+            canShow &&
+            defense != null &&
+            gameManager.Player != null &&
+            playerDetected &&
+            !isDefusing;
+
+        SetAlertMarker(showAlert);
+    }
+
+    private void SetDefuseMarker(bool visible)
+    {
+        if (defuseMarker == null)
+            return;
+
+        if (defuseMarker.activeSelf != visible)
+        {
+            defuseMarker.SetActive(visible);
+        }
+    }
+
+    private void SetAlertMarker(bool visible)
+    {
+        if (alertMarker == null)
+            return;
+
+        if (alertMarker.activeSelf != visible)
+        {
+            alertMarker.SetActive(visible);
+        }
+    }
+
     public bool CanDefuseObjective(
-    Transform target,
-    float allowedDistance)
+        Transform target,
+        float allowedDistance)
     {
         if (!IsAlive ||
             !isActiveAndEnabled ||
@@ -277,7 +355,7 @@ public class DefenseEnemy : MonoBehaviour
         if (difference.sqrMagnitude > distance * distance)
             return false;
 
-        // 장치와 가까워도 벽을 사이에 두고 있으면 해체할 수 없다.
+        // 장치와 가까워도 NavMesh 경계를 사이에 두면 해체할 수 없다.
         if (!NavMesh.SamplePosition(
             target.position,
             out NavMeshHit targetHit,
@@ -322,14 +400,19 @@ public class DefenseEnemy : MonoBehaviour
                 flatDirection
             );
 
-            if (angle > Mathf.Clamp(detectionAngle, 10f, 360f) * 0.5f)
+            if (angle > Mathf.Clamp(
+                detectionAngle,
+                10f,
+                360f) * 0.5f)
+            {
                 return false;
+            }
         }
 
         if (distance <= 0.001f)
             return true;
 
-        // 플레이어의 레이어와 관계없이 두 지점 사이의 장애물을 검사한다.
+        // 두 지점 사이의 장애물을 검사한다.
         RaycastHit[] hits = Physics.RaycastAll(
             eyePosition,
             toPlayer / distance,
@@ -429,6 +512,10 @@ public class DefenseEnemy : MonoBehaviour
     public void StopMoving()
     {
         movementEnabled = false;
+        playerDetected = false;
+
+        SetDefuseMarker(false);
+        SetAlertMarker(false);
 
         if (agent != null &&
             agent.isActiveAndEnabled &&

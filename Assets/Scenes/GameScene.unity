@@ -26285,12 +26285,12 @@ MonoBehaviour:
   - {fileID: 1143981242}
   - {fileID: 1232493585}
   - {fileID: 869784526}
-  enemySpawnDelay: 15
+  enemySpawnDelay: 10
   plantDuration: 3
   plantDistance: 0.9
   activationDuration: 60
   defuseDuration: 3
-  defuseDistance: 1.5
+  defuseDistance: 2
   maxPlayerHealth: 100
   currentPlayerHealth: 0
 --- !u!1 &1878465466

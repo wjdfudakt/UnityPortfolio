@@ -17,6 +17,10 @@ public class RoundDamageFlashUI : MonoBehaviour
 
     private Image flashImage;
     private HubPlayerController boundPlayer;
+    private DefenseModeController boundDefense;
+
+    // 모드가 바뀌면 이전 모드의 체력과 비교하지 않는다.
+    private bool monitoringRound;
 
     private bool hasHealthSample;
     private float previousHealth;
@@ -27,27 +31,48 @@ public class RoundDamageFlashUI : MonoBehaviour
         flashImage = GetComponent<Image>();
         flashImage.raycastTarget = false;
 
-        HideFlash();
+        ResetState();
     }
 
     private void LateUpdate()
     {
         if (gameManager == null ||
-            !gameManager.IsRoundSession ||
             gameManager.Player == null)
         {
             ResetState();
             return;
         }
 
-        // 플레이어가 교체되면 이전 체력과 비교하지 않는다.
-        if (boundPlayer != gameManager.Player)
+        bool isRound = gameManager.IsRoundSession;
+
+        DefenseModeController defense =
+            !isRound && gameManager.IsDefense
+                ? gameManager.ActiveDefense
+                : null;
+
+        // 라운드와 방어 모드에서만 사용한다.
+        if (!isRound && defense == null)
         {
             ResetState();
-            boundPlayer = gameManager.Player;
+            return;
         }
 
-        float currentHealth = gameManager.RoundCurrentPlayerHealth;
+        // 플레이어 또는 체력을 확인할 대상이 바뀌면
+        // 이전 체력 기록과 남아 있는 효과를 초기화한다.
+        if (boundPlayer != gameManager.Player ||
+            monitoringRound != isRound ||
+            boundDefense != defense)
+        {
+            ResetState();
+
+            boundPlayer = gameManager.Player;
+            monitoringRound = isRound;
+            boundDefense = defense;
+        }
+
+        float currentHealth = isRound
+            ? gameManager.RoundCurrentPlayerHealth
+            : defense.CurrentPlayerHealth;
 
         // 처음 연결할 때는 현재 체력만 기억한다.
         if (!hasHealthSample)
@@ -62,7 +87,8 @@ public class RoundDamageFlashUI : MonoBehaviour
 
         previousHealth = currentHealth;
 
-        // 일시정지, 결과창, 재도전 시 남아 있는 표시를 지운다.
+        // 일시정지, 결과창, 체력 회복 시 효과를 지운다.
+        // 재도전으로 체력이 회복된 경우도 포함한다.
         if (!gameManager.IsPlaying ||
             !gameManager.CanLook ||
             healthRestored)
@@ -115,6 +141,9 @@ public class RoundDamageFlashUI : MonoBehaviour
     private void ResetState()
     {
         boundPlayer = null;
+        boundDefense = null;
+        monitoringRound = false;
+
         hasHealthSample = false;
         previousHealth = 0f;
 

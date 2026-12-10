@@ -163,6 +163,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::RoundEnemy
   role: 1
   eyePoint: {fileID: 4360176020718371999}
+  shotFeedback: {fileID: 0}
   detectionDistance: 25
   fieldOfView: 120
   attackDamage: 10

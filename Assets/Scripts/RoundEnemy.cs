@@ -20,6 +20,9 @@ public class RoundEnemy : MonoBehaviour
     [Header("사격 효과")]
     [SerializeField] private RoundEnemyShotFeedback shotFeedback;
 
+    [Header("플레이어 발견 표시")]
+    [SerializeField] private GameObject alertMarker;
+
     [Header("플레이어 탐지")]
     [SerializeField, Min(1f)]
     private float detectionDistance = 25f;
@@ -125,6 +128,8 @@ public class RoundEnemy : MonoBehaviour
 
     private void Awake()
     {
+        SetAlertMarker(false);
+
         if (shotFeedback == null)
         {
             shotFeedback =
@@ -280,6 +285,8 @@ public class RoundEnemy : MonoBehaviour
 
     public void EndRun()
     {
+        SetAlertMarker(false);
+
         if (shotFeedback != null)
         {
             shotFeedback.ResetFeedback();
@@ -1201,6 +1208,35 @@ public class RoundEnemy : MonoBehaviour
             {
                 bodyColliders[i].enabled = originalColliderStates[i];
             }
+        }
+    }
+
+    private void LateUpdate()
+    {
+        bool visible =
+            IsAlive &&
+            simulationEnabled &&
+            AgentReady &&
+            Time.deltaTime > 0f &&
+            gameManager != null &&
+            gameManager.IsRoundSession &&
+            gameManager.IsPlaying &&
+            gameManager.CanLook &&
+            gameManager.Player != null &&
+            engaging &&
+            !IsDefusingRoundBomb;
+
+        SetAlertMarker(visible);
+    }
+
+    private void SetAlertMarker(bool visible)
+    {
+        if (alertMarker == null)
+            return;
+
+        if (alertMarker.activeSelf != visible)
+        {
+            alertMarker.SetActive(visible);
         }
     }
 
