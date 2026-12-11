@@ -14,9 +14,17 @@ public class DefenseModeController : MonoBehaviour
     [SerializeField] private DefenseEnemy enemyPrefab;
     [SerializeField] private Transform[] enemySpawnPoints;
 
-    [Header("수비팀 등장 대기")]
-    [Tooltip("스파이크 설치 완료 후 수비팀이 생성되기까지의 시간")]
-    [SerializeField, Min(0f)]
+    [Tooltip("매 생성 주기마다 각 스폰 지점에서 생성할 적의 수")]
+    [SerializeField, Min(1)]
+    private int enemiesPerSpawnPoint = 3;
+
+    [Tooltip("같은 스폰 지점에서 함께 생성하는 적 사이의 거리")]
+    [SerializeField, Min(0.1f)]
+    private float enemySpawnSpacing = 1.2f;
+
+    [Header("수비팀 등장 간격")]
+    [Tooltip("설치 후 첫 등장까지의 시간이며, 이후 반복 생성에도 같은 값을 사용합니다.")]
+    [SerializeField, Min(0.1f)]
     private float enemySpawnDelay = 10f;
 
     private float enemySpawnRemaining;
@@ -182,12 +190,16 @@ public class DefenseModeController : MonoBehaviour
         // ----------------------------------------
         if (IsPlanted)
         {
-            // 수비팀 등장 대기 중에도 작동 시간은 줄어든다.
+            // 시간이 멈춘 상태에서는 생성과 해체도 진행하지 않는다.
+            if (Time.deltaTime <= 0f)
+                return;
+
             activationRemaining = Mathf.Max(
                 0f,
                 activationRemaining - Time.deltaTime
             );
 
+            // 작동이 완료된 프레임에는 추가 적을 생성하지 않는다.
             if (activationRemaining <= 0f)
             {
                 StopRun();
@@ -200,6 +212,12 @@ public class DefenseModeController : MonoBehaviour
                 return;
             }
 
+            // 해체 완료로 실패한 프레임에도 추가 생성하지 않는다.
+            UpdateDefuse();
+
+            if (!running)
+                return;
+
             if (waitingForEnemies)
             {
                 enemySpawnRemaining = Mathf.Max(
@@ -209,59 +227,51 @@ public class DefenseModeController : MonoBehaviour
 
                 if (enemySpawnRemaining <= 0f)
                 {
-                    // 대기가 끝나면 한 번만 생성한다.
-                    waitingForEnemies = false;
-
                     if (!SpawnEnemies())
                     {
                         Debug.LogError(
-                            "수비팀을 생성하거나 이동 경로를 연결하지 못해 모드를 종료합니다.",
+                            "수비팀 생성 위치 또는 이동 경로를 확인하세요.",
                             this
                         );
 
+                        StopRun();
                         gameManager.CancelMode();
                         return;
                     }
+
+                    // 생성 후 타이머를 다시 설정한다.
+                    // waitingForEnemies는 종료할 때까지 유지한다.
+                    enemySpawnRemaining = Mathf.Max(
+                        0.1f,
+                        enemySpawnDelay
+                    );
                 }
             }
 
-            // 적 생성 대기 여부와 관계없이 해체 상태를 갱신한다.
-            UpdateDefuse();
-
-            // 해체 완료로 모드가 끝났다면 문구를 덮어쓰지 않는다.
-            if (!running)
-                return;
+            string message =
+                "작동까지: " +
+                activationRemaining.ToString("F1") +
+                "초\n남은 수비팀: " +
+                AliveEnemyCount;
 
             if (waitingForEnemies)
             {
-                gameManager.SetDefenseStatus(
-                    "작동까지: " +
-                    activationRemaining.ToString("F1") +
-                    "초\n수비팀 등장까지: " +
+                message +=
+                    " / 다음 등장: " +
                     enemySpawnRemaining.ToString("F1") +
-                    "초"
-                );
+                    "초";
             }
-            else
+
+            if (defusingEnemy != null)
             {
-                string message =
-                    "작동까지: " +
-                    activationRemaining.ToString("F1") +
-                    "초\n남은 수비팀: " +
-                    AliveEnemyCount;
-
-                if (defusingEnemy != null)
-                {
-                    message +=
-                        "\n스파이크 해체 중: " +
-                        Mathf.FloorToInt(DefuseProgress * 100f) +
-                        "%";
-                }
-
-                gameManager.SetDefenseStatus(message);
+                message +=
+                    "\n스파이크 해체 중: " +
+                    Mathf.FloorToInt(DefuseProgress * 100f) +
+                    "%";
             }
 
-            // 설치가 끝났으므로 아래의 설치 입력 처리는 실행하지 않는다.
+            gameManager.SetDefenseStatus(message);
+
             return;
         }
 
@@ -395,7 +405,7 @@ public class DefenseModeController : MonoBehaviour
         CancelPlanting();
 
         // 설치 완료 후 설정된 시간만큼 기다렸다가 수비팀을 생성한다.
-        enemySpawnRemaining = Mathf.Max(0f, enemySpawnDelay);
+        enemySpawnRemaining = Mathf.Max(0.1f, enemySpawnDelay);
         waitingForEnemies = true;
 
         gameManager.SetDefenseStatus(
@@ -534,48 +544,166 @@ public class DefenseModeController : MonoBehaviour
 
     private bool SpawnEnemies()
     {
-        if (objectiveInstance == null)
-            return false;
-
-        ClearEnemies();
-
-        for (int i = 0; i < enemySpawnPoints.Length; i++)
+        if (!running ||
+            gameManager == null ||
+            objectiveInstance == null ||
+            enemyPrefab == null ||
+            enemySpawnPoints == null ||
+            enemySpawnPoints.Length == 0)
         {
-            Transform spawnPoint = enemySpawnPoints[i];
+            return false;
+        }
 
-            if (spawnPoint == null || enemyPrefab == null)
+        int countPerPoint = Mathf.Max(
+            1,
+            enemiesPerSpawnPoint
+        );
+
+        // 기존 적을 제거하지 않고 새 적을 목록에 추가한다.
+        for (int pointIndex = 0;
+             pointIndex < enemySpawnPoints.Length;
+             pointIndex++)
+        {
+            Transform spawnPoint = enemySpawnPoints[pointIndex];
+
+            if (spawnPoint == null)
             {
                 Debug.LogError(
-                    "수비팀 생성에 필요한 참조가 사라졌습니다.",
+                    "Enemy Spawn Points의 " +
+                    pointIndex +
+                    "번 항목이 비어 있습니다.",
                     this
                 );
+
                 return false;
             }
 
-            DefenseEnemy enemy = Instantiate(
-                enemyPrefab,
-                spawnPoint.position,
-                spawnPoint.rotation,
-                transform
-            );
+            for (int enemyIndex = 0;
+                 enemyIndex < countPerPoint;
+                 enemyIndex++)
+            {
+                if (!TryGetEnemySpawnPosition(
+                    spawnPoint,
+                    enemyIndex,
+                    countPerPoint,
+                    out Vector3 spawnPosition))
+                {
+                    Debug.LogError(
+                        spawnPoint.name +
+                        " 주변에서 " +
+                        (enemyIndex + 1) +
+                        "번째 적의 생성 위치를 찾지 못했습니다. " +
+                        "스폰 지점 주변의 NavMesh 공간을 확인하세요.",
+                        this
+                    );
 
-            enemy.gameObject.SetActive(true);
-            enemies.Add(enemy);
+                    return false;
+                }
 
-            bool success = enemy.Initialize(
-                gameManager,
-                objectiveInstance.transform,
-                40 + i
-            );
+                DefenseEnemy enemy = Instantiate(
+                    enemyPrefab,
+                    spawnPosition,
+                    spawnPoint.rotation,
+                    transform
+                );
 
-            if (!success)
-                return false;
+                enemy.gameObject.SetActive(true);
+
+                // 초기화에 실패해도 모드 종료 시 정리되도록 등록한다.
+                enemies.Add(enemy);
+
+                int avoidancePriority =
+                    40 + ((enemies.Count - 1) % 50);
+
+                bool success = enemy.Initialize(
+                    gameManager,
+                    objectiveInstance.transform,
+                    avoidancePriority
+                );
+
+                if (!success)
+                    return false;
+            }
         }
 
-        // 모든 적의 생성과 초기화가 끝난 뒤에만 전멸 판정을 허용한다.
-        enemiesSpawned = enemies.Count > 0;
+        // 최초 생성 이후에는 적이 잠시 0명이어도 유지한다.
+        enemiesSpawned = true;
 
-        return enemiesSpawned;
+        return true;
+    }
+
+    private bool TryGetEnemySpawnPosition(
+        Transform spawnPoint,
+        int enemyIndex,
+        int count,
+        out Vector3 position)
+    {
+        position = Vector3.zero;
+
+        NavMeshAgent prefabAgent =
+            enemyPrefab.GetComponent<NavMeshAgent>();
+
+        if (prefabAgent == null)
+            return false;
+
+        int columns = Mathf.CeilToInt(
+            Mathf.Sqrt(count)
+        );
+
+        int rows = Mathf.CeilToInt(
+            (float)count / columns
+        );
+
+        int column = enemyIndex % columns;
+        int row = enemyIndex / columns;
+
+        float spacing = Mathf.Max(
+            0.1f,
+            enemySpawnSpacing
+        );
+
+        // 스폰 지점을 중심으로 여러 적을 나누어 배치한다.
+        Vector3 localOffset = new Vector3(
+            (column - (columns - 1) * 0.5f) * spacing,
+            0f,
+            (row - (rows - 1) * 0.5f) * spacing
+        );
+
+        // 스폰 지점의 수평 회전만 배치 방향에 반영한다.
+        Quaternion horizontalRotation = Quaternion.Euler(
+            0f,
+            spawnPoint.eulerAngles.y,
+            0f
+        );
+
+        Vector3 candidate =
+            spawnPoint.position +
+            horizontalRotation * localOffset;
+
+        NavMeshQueryFilter filter = new NavMeshQueryFilter
+        {
+            agentTypeID = prefabAgent.agentTypeID,
+            areaMask = prefabAgent.areaMask
+        };
+
+        if (!NavMesh.SamplePosition(
+            candidate,
+            out NavMeshHit hit,
+            0.3f,
+            filter))
+        {
+            return false;
+        }
+
+        // 다른 층의 NavMesh로 생성되는 것을 방지한다.
+        if (Mathf.Abs(
+            hit.position.y - spawnPoint.position.y) > 0.2f)
+        {
+            return false;
+        }
+
+        position = hit.position;
+        return true;
     }
 
     private void ClearEnemies()
@@ -672,23 +800,10 @@ public class DefenseModeController : MonoBehaviour
 
     public void CheckEliminationVictory()
     {
-        if (!running ||
-            !enemiesSpawned ||
-            !IsPlanted ||
-            gameManager == null ||
-            !gameManager.IsDefense ||
-            !gameManager.IsPlaying)
-        {
-            return;
-        }
-
-        if (enemies.Count > 0)
-            return;
-
-        gameManager.FinishDefense(
-            true,
-            "수비팀 " + defeatedEnemies + "명을 모두 처치했습니다."
-        );
+        // 반복 증원 방식이므로 현재 적을 모두 처치해도 승리하지 않는다.
+        // 성공은 Tick()에서 스파이크 작동 완료로 판정한다.
+        //
+        // 기존 GameManager의 호출과 호환되도록 함수는 유지한다.
     }
 
     public bool TryStartDefuse(DefenseEnemy enemy)
